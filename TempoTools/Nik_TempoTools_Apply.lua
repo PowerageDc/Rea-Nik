@@ -66,6 +66,12 @@ local function nearest_bar_start(t)
   return reaper.TimeMap2_beatsToTime(0, 0, m)
 end
 
+-- Número de compás que muestra REAPER en la posición t (respeta el offset de compases del proyecto).
+local function bar_number_at(t)
+  local text = reaper.format_timestr_pos(t, "", 2)
+  return tonumber(text:match("^(-?%d+)"))
+end
+
 local function finish_continue(measures, snap, clear_taps)
   local head = measures[1]
   local bar_t = nearest_bar_start(head.start)
@@ -217,7 +223,12 @@ local function finish(measures, snap, clear_taps)
   return true
 end
 
-local S = Preview.new(tapped, coll, cfg)
+local bar_offset = 0
+if scoped then
+  local anchor_bar = bar_number_at(nearest_bar_start(tapped[1].start) + 0.001)
+  if anchor_bar then bar_offset = anchor_bar - 1 end
+end
+local S = Preview.new(tapped, coll, cfg, { bar_offset = bar_offset })
 
 local function open_preview()
   PreviewUi.run(S, {

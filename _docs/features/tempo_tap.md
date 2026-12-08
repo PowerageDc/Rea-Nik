@@ -258,11 +258,13 @@ continúa el mapa existente en lugar de rehacerlo.
 - **Controles:** política de los puntos sin ataque (interpolar o dejar el tap),
   largo máximo de tramo (1 a 16) y los tres botones de los beats internos. Cada cambio
   recalcula la vista sobre la caché.
-- **Tabla:** una fila por punto con compás y beat, tipo (`down`, `beat` o `beat*`, un
-  beat sin tap propio), posición tocada y nueva, desvío, estado, referencia, ratio,
-  marca (bloqueado, rechazado con el ataque descartado, dudoso, baja confianza, o
-  "sin marker" en los beats ignorados) y la casilla "Sin snap". Clic en una fila
-  mueve el cursor de edición a la posición resultante.
+- **Tabla:** una fila por punto con compás y beat (numerados desde 1 el primer compás
+  del tramo; en modo continuar, desde el número que el ancla tiene en el proyecto,
+  `bar_number_at` con `format_timestr_pos`, que respeta el offset de compases), 
+  tipo (`down`, `beat` o `beat*`, un beat sin tap propio), posición tocada y nueva, 
+  desvío, estado, referencia, ratio, marca (bloqueado, rechazado con el ataque 
+  descartado, dudoso, baja confianza, o "sin marker" en los beats ignorados) y la 
+  casilla "Sin snap". Clic en una fila mueve el cursor de edición a la posición resultante.
 - **Sin snap:** deja el punto como se tocó y no se interpola. En un beat sin tap
   propio, de un compás por compás, vuelve al reparto uniforme. No está disponible
   para los beats ignorados.
@@ -301,8 +303,6 @@ continúa el mapa existente en lugar de rehacerlo.
 
 ## 8. Pendientes
 
-- Mostrar en la vista previa el número de compás real del proyecto: hoy numera desde 1
-  el primer compás del tramo (`TimeMap2_timeToBeats` en el inicio de cada compás).
 - Que el fantasma de `Nik_TempoTools_GhostBar.lua` nazca bloqueado: hoy hay que
   tildar "Sin snap" a mano en la vista previa (ver la marca persistente en el propio tap).
 - Transición lineal de tempo en rallentandos largos: el plan escribe todos los markers

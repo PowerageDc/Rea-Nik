@@ -34,7 +34,7 @@ local function annotate(S, res)
 
   for k, p in ipairs(res.points) do
     local l = labels[k]
-    p.bar, p.beat, p.origin = l.bar, l.beat, l.origin
+    p.bar, p.beat, p.origin = l.bar + S.bar_offset, l.beat, l.origin
     p.low = p.status == "snapped" and p.ratio < S.cfg.snap_high_ratio
   end
 end
@@ -76,14 +76,18 @@ function M.recompute(S)
 end
 
 -- measures: salida de Read.group. coll: salida de Items.collect.
+-- opts.bar_offset: compases que se suman a la numeración de la tabla (0: el primer
+-- compás del tramo es el 1).
 -- Estado: { res, summary, policy, interp_max, inner_beats, clear_taps, locked, ... }
 --   S.res      resultado de Snap.run con puntos anotados (bar, beat, origin, low)
 --   S.summary  conteos por tipo y estado, marcas, desplazamiento y irregularidad
-function M.new(measures, coll, cfg)
+function M.new(measures, coll, cfg, opts)
+  opts = opts or {}
   local S = {
     measures = measures,
     coll = coll,
     cfg = cfg,
+    bar_offset = opts.bar_offset or 0,
     locked = {},
     cache = {},
     policy = cfg.snap_unanchored,
