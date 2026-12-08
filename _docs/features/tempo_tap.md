@@ -196,9 +196,10 @@ continúa el mapa existente en lugar de rehacerlo.
   y `snap_window_max`. Se elige el ataque más cercano al tap, no el más fuerte.
 - **Orden de pasos** (`Snap.run`): downbeats, reparto uniforme de los beats
   interiores de los compases por compás, beats, e interpolación de tramos cortos
-  sin ataque entre dos anclas (`snap_unanchored`, `snap_interp_max`). Un compás
-  por compás pasa a un marker por beat si algún beat interior se ancla
-  (con `snap_inner_beats` en `"all"`, el valor por defecto).
+  sin ataque entre dos anclas, repartidos en proporción a la separación de los taps
+  originales (`snap_unanchored`, `snap_interp_max`). Un compás por compás pasa a un
+  marker por beat si algún beat interior se ancla (con `snap_inner_beats` en `"all"`,
+  el valor por defecto).
 - **Marcas:** baja confianza (ratio menor a `snap_high_ratio`) y dudoso (desvío
   mayor a `snap_outlier_k` veces la mediana de desvíos). Marcan, salvo un caso: un 
   punto de baja confianza y dudoso a la vez no se ancla (regla de rechazo, abajo).

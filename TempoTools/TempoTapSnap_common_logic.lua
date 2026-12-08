@@ -131,8 +131,8 @@ local function snap_points(pts, kind, ctx)
   end
 end
 
--- Los tramos cortos de puntos sin ataque, entre dos anclas, se reparten en
--- partes iguales entre ellas.
+-- Los tramos cortos de puntos sin ataque, entre dos anclas, se reparten entre
+-- ellas en proporción a la separación de los taps originales.
 local function anchored(b)
   return b.status == "snapped" or b.locked
 end
@@ -159,9 +159,14 @@ local function interpolate_unanchored(pts, max_run)
       local left, right = pts[s - 1], pts[e + 1]
       if left and right and (e - s + 1) <= max_run then
         local span = right.b.pos - left.b.pos
+        local raw_span = right.b.raw - left.b.raw
         local n = e - s + 2
         for q = s, e do
-          pts[q].b.pos = left.b.pos + span * (q - s + 1) / n
+          local frac = (q - s + 1) / n
+          if raw_span > 0 then
+            frac = (pts[q].b.raw - left.b.raw) / raw_span
+          end
+          pts[q].b.pos = left.b.pos + span * frac
           pts[q].b.status = "interpolated"
         end
       end
