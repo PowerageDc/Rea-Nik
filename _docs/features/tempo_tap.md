@@ -74,8 +74,13 @@ markers de sección):
 
 ## 4. Plan de tempo
 
-- Tempo inicial: mediana de la duración de los primeros 4 compases con el mismo
-  compás que el primero.
+- Tempo inicial (`init_source`, hoy `"first_bar"` en el config): con `"first_bar"`,
+  la duración del primer compás solo, para canciones donde ese compás difiere del
+  tempo de la entrada; con `"median4"` (también el valor de respaldo si el config no
+  lo define), mediana de la duración de los primeros 4 compases con el mismo compás
+  que el primero, más robusta ante un primer compás atípico. Define el largo del
+  pre-roll y el desplazamiento; los markers del plan salen de los taps y no cambian.
+  En modo continuar no interviene.
 - Pre-roll: cantidad de compases del count-in. `Apply` la pide en un diálogo,
   cargada con `preroll_bars_default` si los stems están recién importados (en 0)
   o deducida de la posición actual si ya están alineados.
@@ -291,8 +296,6 @@ continúa el mapa existente en lugar de rehacerlo.
   se tratan normal y los `beat*` quedan `inert`. Hoy apagado ignora los beats tapeados
   y encendido puede pasar a un marker por beat compases por compás sin taps de beat,
   cuyas filas `beat*` hay que bloquear a mano.
-- Tempo inicial desde el primer compás (`init_source`) en lugar de la mediana de los
-  primeros 4, para canciones donde el primer compás difiere del tempo de la entrada.
 - Que el fantasma de `Nik_TempoTools_GhostBar.lua` nazca bloqueado: hoy hay que
   tildar "Sin snap" a mano en la vista previa (ver la marca persistente en el propio tap).
 - Transición lineal de tempo en rallentandos largos: el plan escribe todos los markers

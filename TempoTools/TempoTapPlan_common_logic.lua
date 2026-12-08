@@ -35,7 +35,9 @@ end
 
 -- measures: salida de TempoTapRead.group.
 -- opts: proj_num, proj_den, proj_bpm (tempo actual del proyecto, en negras si
--- proj_den es 4) y preroll_bars (opcional, evita deducirlos).
+-- proj_den es 4), preroll_bars (opcional, evita deducirlos) e init_source
+-- ("first_bar" toma solo el primer compás para el tempo inicial; cualquier otro
+-- valor, la mediana de los primeros INIT_MEASURES).
 -- continuing = true: el plan parte de un mapa existente, sin desplazamiento; prev_num
 -- y prev_den son el compás vigente justo antes del primer downbeat.
 -- Devuelve (plan, warnings); plan es nil si no se pudo calcular.
@@ -71,7 +73,8 @@ function M.build(measures, opts)
   local first = usable[1]
   local continuing = opts.continuing == true
   local durs = {}
-  for i = 1, math.min(INIT_MEASURES, #usable) do
+  local init_count = opts.init_source == "first_bar" and 1 or INIT_MEASURES
+  for i = 1, math.min(init_count, #usable) do
     local m = usable[i]
     if m.num == first.num and m.den == first.den then
       durs[#durs + 1] = m.finish - m.start

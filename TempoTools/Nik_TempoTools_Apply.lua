@@ -52,6 +52,7 @@ local function build(measures, preroll_bars, prev)
     proj_den = proj_den,
     proj_bpm = proj_bpm,
     preroll_bars = preroll_bars,
+    init_source = cfg.init_source,
     continuing = scoped,
     prev_num = prev and prev.num,
     prev_den = prev and prev.den,
