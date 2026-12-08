@@ -34,6 +34,8 @@ end
 -- measures: salida de TempoTapRead.group.
 -- opts: proj_num, proj_den, proj_bpm (tempo actual del proyecto, en negras si
 -- proj_den es 4) y preroll_bars (opcional, evita deducirlos).
+-- continuing = true: el plan parte de un mapa existente, sin desplazamiento; prev_num
+-- y prev_den son el compás vigente justo antes del primer downbeat.
 -- Devuelve (plan, warnings); plan es nil si no se pudo calcular.
 -- plan = { delta, preroll_bars, bar, init = {num, den, bpm},
 --          markers = { {pos, bpm, num, den, closing} }, first_pos, last_pos }
@@ -65,6 +67,7 @@ function M.build(measures, opts)
   end
 
   local first = usable[1]
+  local continuing = opts.continuing == true
   local durs = {}
   for i = 1, math.min(INIT_MEASURES, #usable) do
     local m = usable[i]
@@ -90,7 +93,7 @@ function M.build(measures, opts)
     end
   end
 
-  local delta = n_bars * bar - first.start
+  local delta = continuing and 0 or (n_bars * bar - first.start)
   if math.abs(delta) < 1e-9 then delta = 0 end
   local init = {
     num = first.num,
@@ -101,6 +104,9 @@ function M.build(measures, opts)
   local markers = {}
   local downbeats = {}
   local prev_num, prev_den = init.num, init.den
+  if continuing then
+    prev_num, prev_den = opts.prev_num or init.num, opts.prev_den or init.den
+  end
   local last_bpm
   for _, m in ipairs(usable) do
     downbeats[#downbeats + 1] = m.start + delta
@@ -145,6 +151,7 @@ function M.build(measures, opts)
     downbeats = downbeats,
     first_pos = first.start + delta,
     last_pos = last.finish + delta,
+    continuing = continuing,
   }, warnings
 end
 

@@ -23,26 +23,120 @@ local function warnings_text(list)
 end
 
 local coll = Items.collect(cfg)
-local tapped, group_warnings = Read.group(Read.read_taps())
+local taps = Read.read_taps()
+local scoped = false
+local ts_start, ts_end = reaper.GetSet_LoopTimeRange(false, false, 0, 0, false)
+if ts_end - ts_start > 0.001 then
+  local inside = {}
+  for _, t in ipairs(taps) do
+    if t.pos >= ts_start and t.pos <= ts_end then inside[#inside + 1] = t end
+  end
+  taps = inside
+  scoped = true
+end
+local group_opts
+if scoped and #taps > 0 then
+  local num, den = reaper.TimeMap_GetTimeSigAtTime(0, taps[1].pos)
+  group_opts = { num = num, den = den }
+end
+local tapped, group_warnings = Read.group(taps, group_opts)
 if #tapped == 0 then
   show("No hay compases para mapear:\n" .. warnings_text(group_warnings))
   return
 end
 local proj_num, proj_den, proj_bpm = reaper.TimeMap_GetTimeSigAtTime(0, 0)
 
-local function build(measures, preroll_bars)
+local function build(measures, preroll_bars, prev)
   return Plan.build(measures, {
     proj_num = proj_num,
     proj_den = proj_den,
     proj_bpm = proj_bpm,
     preroll_bars = preroll_bars,
+    continuing = scoped,
+    prev_num = prev and prev.num,
+    prev_den = prev and prev.den,
   })
+end
+
+local function nearest_bar_start(t)
+  local beats, measure, cml = reaper.TimeMap2_timeToBeats(0, t)
+  local m = measure
+  if cml and cml > 0 and beats > cml / 2 then m = measure + 1 end
+  return reaper.TimeMap2_beatsToTime(0, 0, m)
+end
+
+local function finish_continue(measures, snap, clear_taps)
+  local head = measures[1]
+  local bar_t = nearest_bar_start(head.start)
+  if math.abs(head.start - bar_t) > cfg.continue_anchor_tolerance then
+    show(string.format(
+      "El primer TAP1 del tramo (%.3f s) no está cerca de un inicio de compás (el más cercano: %.3f s)",
+      head.start, bar_t))
+    return false
+  end
+
+  local anchored = {}
+  for i, m in ipairs(measures) do anchored[i] = m end
+  local first = {}
+  for k, v in pairs(head) do first[k] = v end
+  first.start = bar_t
+  first.beats = { { pos = bar_t, origin = head.beats[1].origin } }
+  for i = 2, #head.beats do first.beats[i] = head.beats[i] end
+  anchored[1] = first
+
+  local prev_num, prev_den = reaper.TimeMap_GetTimeSigAtTime(0, bar_t - 0.001)
+  local plan, plan_warnings = build(anchored, 0, { num = prev_num, den = prev_den })
+  if not plan then
+    show("No se pudo calcular el plan:\n" .. warnings_text(plan_warnings))
+    return false
+  end
+
+  local function count(k) return snap.down[k] + snap.beat[k] end
+  local lines = {
+    string.format("Continuar el mapa desde %.3f s (desvío del TAP1: %+.3f s)", bar_t, head.start - bar_t),
+    string.format("Snap: %d ajustados, %d interpolados, %d sin cambio (%d bloqueados, %d rechazados)",
+      count("snapped"), count("interpolated"), count("kept"), snap.locked, snap.rejected),
+    string.format("Tempo markers a insertar: %d (se reemplazan los existentes entre %.3f s y %.3f s)",
+      #plan.markers, plan.first_pos, plan.last_pos),
+    "Stems, count-in y tempo inicial no se tocan",
+  }
+  if clear_taps then
+    lines[#lines + 1] = "Se borran los markers TAP y TAP1 al terminar"
+  end
+  local text = table.concat(lines, "\n")
+  if #plan_warnings > 0 then
+    text = text .. "\n\nAvisos:\n" .. warnings_text(plan_warnings)
+  end
+  if show(text .. "\n\n¿Aplicar?", 1) ~= 1 then return false end
+
+  reaper.Undo_BeginBlock2(0)
+  reaper.PreventUIRefresh(1)
+  local tail = Map.apply(plan)
+  Items.fit_click(coll, plan)
+  local cleared = clear_taps and Base.delete_taps() or 0
+  reaper.PreventUIRefresh(-1)
+  reaper.UpdateTimeline()
+  reaper.UpdateArrange()
+  reaper.Undo_EndBlock2(0, "Tempo taps: continuar mapa de tempo", -1)
+
+  local v = Map.verify(plan, tail)
+  reaper.ShowConsoleMsg(string.format("taps borrados: %d\n", cleared))
+  reaper.ShowConsoleMsg(string.format(
+    "tempo markers: %d insertados (esperados %d) | desvío máximo de posición: %.4f s\n",
+    v.inserted, v.expected, v.max_dev))
+  reaper.ShowConsoleMsg(string.format(
+    "downbeats fuera de inicio de compás: %d | saltos de compás irregulares: %d | desvío de markers posteriores: %.4f s\n",
+    v.off_grid, v.bad_seq, v.tail_dev))
+  return true
 end
 
 -- measures: compases ya ajustados por el snap. snap: resumen de la vista previa.
 -- clear_taps: borrar los markers TAP y TAP1 dentro del mismo bloque de deshacer.
 -- Devuelve true si se aplicó; false si se canceló o no se pudo, para volver a la vista previa.
 local function finish(measures, snap, clear_taps)
+  if scoped then
+    return finish_continue(measures, snap, clear_taps)
+  end
   local suggested = cfg.preroll_bars_default
   if not coll.fresh then
     local detected = build(measures, nil)

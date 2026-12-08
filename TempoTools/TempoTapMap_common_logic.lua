@@ -3,6 +3,7 @@ local M = {}
 local EPS = 1e-6
 local POS_TOLERANCE = 0.001
 local BEAT_TOLERANCE = 0.01
+local CONTINUE_EPS = 0.01
 
 local function read_markers()
   local list = {}
@@ -13,16 +14,20 @@ local function read_markers()
   return list
 end
 
--- Reemplaza el mapa de tempo desde el inicio hasta el último downbeat del plan.
+-- Reemplaza el mapa de tempo desde el inicio (o desde el primer downbeat del plan,
+-- si es una continuación) hasta el último downbeat del plan.
 -- Los markers posteriores se conservan y se vuelven a su posición original
 -- en una segunda pasada. Devuelve esos markers posteriores tal como estaban.
 function M.apply(plan)
   local existing = read_markers()
   local in_range, tail = {}, {}
   local has_zero = false
+  local lower = plan.continuing and plan.first_pos - CONTINUE_EPS or EPS
   for _, mk in ipairs(existing) do
     if mk.pos <= EPS then
       has_zero = true
+    elseif mk.pos < lower then
+      -- anterior al tramo: se conserva
     elseif mk.pos <= plan.last_pos + EPS then
       in_range[#in_range + 1] = mk.idx
     else
@@ -34,8 +39,10 @@ function M.apply(plan)
     reaper.DeleteTempoTimeSigMarker(0, in_range[k])
   end
 
-  reaper.SetTempoTimeSigMarker(0, has_zero and 0 or -1, 0, -1, -1,
-    plan.init.bpm, plan.init.num, plan.init.den, false)
+  if not plan.continuing then
+    reaper.SetTempoTimeSigMarker(0, has_zero and 0 or -1, 0, -1, -1,
+      plan.init.bpm, plan.init.num, plan.init.den, false)
+  end
 
   for _, mk in ipairs(plan.markers) do
     reaper.SetTempoTimeSigMarker(0, -1, mk.pos, -1, -1, mk.bpm, mk.num or 0, mk.den or 0, false)
@@ -62,8 +69,9 @@ function M.verify(plan, tail)
   }
 
   local current = read_markers()
+  local lower = plan.continuing and plan.first_pos - CONTINUE_EPS or EPS
   for _, mk in ipairs(current) do
-    if mk.pos > EPS and mk.pos <= plan.last_pos + POS_TOLERANCE then
+    if mk.pos > lower and mk.pos <= plan.last_pos + POS_TOLERANCE then
       report.inserted = report.inserted + 1
       local planned = plan.markers[report.inserted]
       if planned then
