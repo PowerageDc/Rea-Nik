@@ -30,6 +30,13 @@ function M.add_tap(is_downbeat)
   reaper.Undo_EndBlock2(0, "Tempo tap: " .. name, -1)
 end
 
+-- Downbeat en una posición dada y con nombre propio (por ejemplo "TAP1 12/8").
+function M.add_downbeat_at(pos, name)
+  reaper.Undo_BeginBlock2(0)
+  reaper.AddProjectMarker2(0, false, pos, 0, name, -1, COLOR_DOWNBEAT)
+  reaper.Undo_EndBlock2(0, "Tempo tap: " .. name, -1)
+end
+
 local function tap_ids()
   local ids = {}
   local i = 0

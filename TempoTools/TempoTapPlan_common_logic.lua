@@ -20,6 +20,8 @@ local function bpm_factor(num, den)
   return nil
 end
 
+M.bpm_factor = bpm_factor
+
 local function median(list)
   local s = {}
   for i, v in ipairs(list) do s[i] = v end

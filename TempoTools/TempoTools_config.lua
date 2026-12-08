@@ -4,6 +4,7 @@ return {
   count_in_track_name = "COUNT IN",
   fresh_tolerance = 0.001,
   continue_anchor_tolerance = 0.2,
+  ghost_tempo_warn = 0.15,
   snap_references = { "Drums", "Bass", "@instrumental", "@all" },
   snap_min_ratio = 2.5,
   snap_abs_floor = 0.003,
