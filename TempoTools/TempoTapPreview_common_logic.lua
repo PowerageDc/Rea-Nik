@@ -88,7 +88,7 @@ function M.new(measures, coll, cfg)
     cache = {},
     policy = cfg.snap_unanchored,
     interp_max = cfg.snap_interp_max,
-    inner_beats = cfg.snap_inner_beats and true or false,
+    inner_beats = Snap.inner_mode(cfg.snap_inner_beats),
     clear_taps = cfg.clear_taps_after and true or false,
   }
   M.recompute(S)
@@ -111,12 +111,13 @@ function M.set_policy(S, policy)
   M.recompute(S)
 end
 
--- on = true: los beats interiores, tocados o segun los ataques, dan un marker por
--- beat. false: se ignoran y cada compas queda con un tempo.
-function M.set_inner_beats(S, on)
-  on = on and true or false
-  if S.inner_beats == on then return end
-  S.inner_beats = on
+-- mode: "all" (los beats interiores, tocados o segun los ataques, dan un marker por
+-- beat), "tapped" (solo los beats con tap propio; el resto queda repartido) u "off"
+-- (se ignoran todos y cada compas queda con un tempo). Acepta tambien true y false.
+function M.set_inner_beats(S, mode)
+  mode = Snap.inner_mode(mode)
+  if S.inner_beats == mode then return end
+  S.inner_beats = mode
   M.recompute(S)
 end
 

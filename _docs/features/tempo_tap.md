@@ -198,7 +198,7 @@ continúa el mapa existente en lugar de rehacerlo.
   interiores de los compases por compás, beats, e interpolación de tramos cortos
   sin ataque entre dos anclas (`snap_unanchored`, `snap_interp_max`). Un compás
   por compás pasa a un marker por beat si algún beat interior se ancla
-  (con `snap_inner_beats` activo, el valor por defecto).
+  (con `snap_inner_beats` en `"all"`, el valor por defecto).
 - **Marcas:** baja confianza (ratio menor a `snap_high_ratio`) y dudoso (desvío
   mayor a `snap_outlier_k` veces la mediana de desvíos). Marcan, salvo un caso: un 
   punto de baja confianza y dudoso a la vez no se ancla (regla de rechazo, abajo).
@@ -217,12 +217,22 @@ continúa el mapa existente en lugar de rehacerlo.
   posición y ventana). La corrida inicial tarda de 1,2 s a 3,0 s en las canciones
   probadas y los recálculos, milisegundos; cambiar la política de sin ataque no
   vuelve a detectar.
-- **Beats internos** (`snap_inner_beats`, `true` por defecto): apagado, todos los
-  compases se tratan como compases por compás. Los beats interiores, tocados o no,
-  no se ajustan ni se interpolan (`inert`), quedan en el reparto uniforme entre los
-  downbeats ya ajustados y el plan da un solo tempo por compás. La interpolación
-  cuenta entonces downbeats seguidos sin ataque, no puntos. Permite comparar una
-  pasada por beat contra un tempo por compás.
+- **Beats internos** (`snap_inner_beats`, `true` por defecto; tres botones en la vista
+  previa). `Snap.inner_mode` normaliza el valor:
+  - `true` o `"all"`: los beats interiores, tocados o según los ataques, dan un marker
+    por beat.
+  - `"tapped"`: los beats con tap propio se tratan normal y los `beat*` de los compases
+    por compás quedan `inert`: no se ajustan, no se interpolan y su compás no pasa a
+    un marker por beat. Sirve para mezclar tramos por beat y por compás sin bloquear
+    filas a mano.
+  - `false` u `"off"`: todos los compases se tratan como compases por compás. Los beats
+    interiores, tocados o no, no se ajustan ni se interpolan (`inert`), quedan en el
+    reparto uniforme entre los downbeats ya ajustados y el plan da un solo tempo por
+    compás. Permite comparar una pasada por beat contra un tempo por compás.
+
+  Con `"tapped"` y `"off"` la interpolación cuenta downbeats seguidos sin ataque, no
+  puntos, y los `beat*` se reparten otra vez al final, porque la interpolación puede
+  mover downbeats.
 - **Resultados de las sondas:** el ruido de los taps ronda los 15 a 20 ms. En una
   canción rápida por beat la irregularidad de intervalos bajó de 39,5 a 10,8 ms
   con mediana de desplazamiento de −0,4 ms; en otra con taps solo de downbeats se
@@ -245,7 +255,7 @@ continúa el mapa existente en lugar de rehacerlo.
   mediana del desvío, irregularidad de intervalos antes y después, y compases que
   pasan a un marker por beat.
 - **Controles:** política de los puntos sin ataque (interpolar o dejar el tap),
-  largo máximo de tramo (1 a 16) y la casilla de los beats internos. Cada cambio
+  largo máximo de tramo (1 a 16) y los tres botones de los beats internos. Cada cambio
   recalcula la vista sobre la caché.
 - **Tabla:** una fila por punto con compás y beat, tipo (`down`, `beat` o `beat*`, un
   beat sin tap propio), posición tocada y nueva, desvío, estado, referencia, ratio,
@@ -292,10 +302,6 @@ continúa el mapa existente en lugar de rehacerlo.
 
 - Mostrar en la vista previa el número de compás real del proyecto: hoy numera desde 1
   el primer compás del tramo (`TimeMap2_timeToBeats` en el inicio de cada compás).
-- Tercer valor de `snap_inner_beats` ("solo los tapeados"): los beats con tap propio
-  se tratan normal y los `beat*` quedan `inert`. Hoy apagado ignora los beats tapeados
-  y encendido puede pasar a un marker por beat compases por compás sin taps de beat,
-  cuyas filas `beat*` hay que bloquear a mano.
 - Que el fantasma de `Nik_TempoTools_GhostBar.lua` nazca bloqueado: hoy hay que
   tildar "Sin snap" a mano en la vista previa (ver la marca persistente en el propio tap).
 - Transición lineal de tempo en rallentandos largos: el plan escribe todos los markers

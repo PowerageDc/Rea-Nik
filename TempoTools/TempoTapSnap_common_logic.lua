@@ -9,6 +9,14 @@ local function clamp(v, lo, hi)
   return math.max(lo, math.min(hi, v))
 end
 
+-- true o "all": todos los beats interiores; "tapped": solo los que tienen tap propio;
+-- false, nil o "off": ninguno. Cualquier otro valor cuenta como "off".
+function M.inner_mode(v)
+  if v == true or v == "all" then return "all" end
+  if v == "tapped" then return "tapped" end
+  return "off"
+end
+
 local function median_of(list)
   local n = #list
   if n == 0 then return 0 end
@@ -98,7 +106,7 @@ local function snap_points(pts, kind, ctx)
       if ctx.locked[k] then pt.b.locked = true end
       if ctx.skip[k] then pt.b.skipped = true end
     end
-    local inert = pt.inner and not cfg.snap_inner_beats
+    local inert = pt.inner and ctx.inner ~= "all"
     if pt.kind == kind and not pt.b.locked and not pt.b.skipped and not inert then
       local pos = pt.b.pos
       local prev = pts[k - 1] and pts[k - 1].b.pos
@@ -130,8 +138,8 @@ local function anchored(b)
 end
 
 -- Con un tempo por compas, los beats interiores de esos compases quedan fuera.
-local function active_points(pts, cfg)
-  if cfg.snap_inner_beats then return pts end
+local function active_points(pts, inner)
+  if inner == "all" then return pts end
   local out = {}
   for _, pt in ipairs(pts) do
     if not pt.inner then out[#out + 1] = pt end
@@ -162,8 +170,9 @@ local function interpolate_unanchored(pts, max_run)
 end
 
 local function run_once(measures, coll, cfg, extra)
+  local inner = M.inner_mode(cfg.snap_inner_beats)
   local ms = copy_measures(measures)
-  if not cfg.snap_inner_beats then
+  if inner == "off" then
     for _, m in ipairs(ms) do m.mode = "bar" end
   end
   local last = ms[#ms]
@@ -175,6 +184,7 @@ local function run_once(measures, coll, cfg, extra)
   end
   local ctx = {
     cfg = cfg,
+    inner = inner,
     refs = refs,
     locked = extra.locked,
     skip = extra.skip,
@@ -189,12 +199,12 @@ local function run_once(measures, coll, cfg, extra)
   local pts = flatten(ms, closing)
   snap_points(pts, "beat", ctx)
   if cfg.snap_unanchored == "interpolate" then
-    interpolate_unanchored(active_points(pts, cfg), cfg.snap_interp_max)
+    interpolate_unanchored(active_points(pts, inner), cfg.snap_interp_max)
   end
   sync(ms, closing)
-  if not cfg.snap_inner_beats then respread_bar_beats(ms) end
+  if inner ~= "all" then respread_bar_beats(ms) end
 
-  if cfg.snap_inner_beats then
+  if inner == "all" then
     for _, m in ipairs(ms) do
       if m.mode == "bar" then
         for j = 2, #m.beats do
@@ -215,7 +225,7 @@ local function run_once(measures, coll, cfg, extra)
       kind = pt.kind, raw = b.raw, pos = b.pos, shift = shift,
       status = b.status, ref = b.ref, ratio = b.ratio,
       locked = b.locked, rejected = b.skipped,
-      inert = pt.inner and not cfg.snap_inner_beats or nil,
+      inert = pt.inner and inner ~= "all" or nil,
     }
     raws[k], news[k] = b.raw, b.pos
     if b.status == "snapped" then shifts[#shifts + 1] = shift end
@@ -249,8 +259,9 @@ end
 -- Devuelve { measures, points, median_shift, irregularity_raw, irregularity_new }.
 -- Cada punto: { kind, raw, pos, shift, status, ref, ratio, outlier, locked, rejected,
 -- rejected_pos, rejected_ratio, inert } con status "snapped", "interpolated" o "kept".
--- inert: beat interior que no se usa porque snap_inner_beats esta apagado: no se
--- ajusta y cada compas queda con un solo marker, aunque sus beats se hayan tocado.
+-- inert: beat interior que no se usa segun snap_inner_beats: no se ajusta y su
+-- compas queda con un solo marker. Con "off" incluye los beats tocados; con "tapped",
+-- solo los que no tienen tap propio.
 -- Los rechazados conservan la posición y el ratio del ataque que se descartó.
 -- El índice del punto en `points` es estable mientras `measures` no cambie.
 function M.run(measures, coll, cfg, opts)

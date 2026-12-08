@@ -27,6 +27,12 @@ local COLORS = {
 local STRIPE_W = 4
 local GUTTER_W = STRIPE_W + 6
 
+local INNER_MODES = {
+  { "all", "Todos (tocados o segun los ataques)" },
+  { "tapped", "Solo los tapeados" },
+  { "off", "Ninguno (un tempo por compas)" },
+}
+
 local overlap = reaper.ImGui_SelectableFlags_AllowOverlap or reaper.ImGui_SelectableFlags_AllowItemOverlap
 local SELECT_FLAGS = reaper.ImGui_SelectableFlags_SpanAllColumns() | (overlap and overlap() or 0)
 
@@ -80,11 +86,13 @@ local function draw_controls(ctx, S, st)
   if changed then Preview.set_interp_max(S, v) end
   if off then reaper.ImGui_EndDisabled(ctx) end
 
-  local on, toggled = S.inner_beats, nil
-  toggled, on = reaper.ImGui_Checkbox(ctx,
-    "Usar los beats internos, tocados o segun los ataques (apagado: un tempo por compas en toda la cancion)###inner_beats",
-    on)
-  if toggled then Preview.set_inner_beats(S, on) end
+  reaper.ImGui_Text(ctx, "Beats internos:")
+  for _, o in ipairs(INNER_MODES) do
+    reaper.ImGui_SameLine(ctx)
+    if reaper.ImGui_RadioButton(ctx, o[2] .. "###inner_" .. o[1], S.inner_beats == o[1]) then
+      Preview.set_inner_beats(S, o[1])
+    end
+  end
 
   local follow_changed, follow = reaper.ImGui_Checkbox(ctx,
     "Seguir la reproduccion###follow", st.follow)
