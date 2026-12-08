@@ -178,7 +178,7 @@ render, pero conviven en el mismo proyecto/entorno):
 | Sistema de Snapshots      | Implementado (script custom, prefijo SN_)      |
 | Render Workflow           | Regiones, count-in y preset implementados; batch render pendiente |
 | Tempo mapping / ReaBeat   | Diagnóstico en curso                           |
-| TempoTap (taps de tempo)  | Taps, plan de tempo y aplicación validados; snap a transientes integrado, con vista previa ReaImGui (bloqueos, política de sin ataque, tempo por compás, borrado de taps opcionales y seguimiento de la reproducción) y modo continuar por time selection (mapa por tramos encadenados). Pendientes en `features/tempo_tap.md` §8 |
+| TempoTap (taps de tempo)  | Taps, plan de tempo y aplicación validados; snap a transientes integrado, con vista previa ReaImGui (bloqueos, política de sin ataque, tempo por compás, borrado de taps opcionales y seguimiento de la reproducción) modo continuar por time selection (mapa por tramos encadenados) y acción del downbeat fantasma tras una pausa. Pendientes en `features/tempo_tap.md` §8 |
 | Panel ReaPitch (Stem Bus) | Funcional, pulido visual pendiente             |
 | A/B de tracks (ABPair)    | Funcional, uso local (contrato en el encabezado de los scripts) |
 | MidiNav                   | Doce acciones funcionando y validadas (cursor, selección de notas y de CC, y el toggle de foco). Pendientes en `features/midi_nav.md` |
@@ -311,6 +311,8 @@ Docs en `_docs/features/`; código en `TempoTools/`, `_Shared/` y `Tests-Debug/`
 | Detector y snap | `tempo_tap.md` | `TempoTools/TempoTapOnset_common_logic.lua`, `TempoTools/TempoTapSnap_common_logic.lua`, `TempoTools_config.lua`, `Tests-Debug/Nik_TempoTools_ProbeOnset.lua`, `Tests-Debug/Nik_TempoTools_ProbeSnap.lua` |
 | Vista previa ReaImGui del snap e integración | `tempo_tap.md`, `08_REAIMGUI_PATTERNS.md` | lo de las dos filas anteriores, `TempoTools/TempoTapRead_common_logic.lua` (contrato de los compases), `TempoTools/TempoTapPreview_common_logic.lua`, `TempoTools/TempoTapPreviewUi_common_logic.lua`, `_Shared/ImGuiButtonStyle_common_logic.lua`, `_Shared/ImGuiEditorFocus_common_logic.lua`, `Tests-Debug/Nik_TempoTools_ProbePreview.lua`, `Tests-Debug/Nik_TempoTools_ProbePreviewUi.lua` |
 | Compases compuestos y fórmula de ReaBeat | `tempo_tap.md`, `tempo_mapping.md` | `TempoTools/TempoTapPlan_common_logic.lua`, `convert_simple_to_compound.lua`, `Tests-Debug/Nik_TempoTools_ProbeSigBpm.lua` |
+| Modo continuar (tramos encadenados) | `tempo_tap.md` | `TempoTools/Nik_TempoTools_Apply.lua`, `TempoTools/TempoTapPlan_common_logic.lua`, `TempoTools/TempoTapMap_common_logic.lua`, `TempoTools/TempoTapRead_common_logic.lua`, `TempoTools/TempoTapItems_common_logic.lua`, `TempoTools_config.lua` |
+| Downbeat fantasma tras una pausa | `tempo_tap.md` | `TempoTools/Nik_TempoTools_GhostBar.lua`, `TempoTools/TempoTapGhost_common_logic.lua`, `TempoTools/TempoTapRead_common_logic.lua`, `TempoTools/TempoTools_common_logic.lua`, `TempoTools_config.lua` |
 
 ## Qué adjuntar según la tarea (GainRide)
 

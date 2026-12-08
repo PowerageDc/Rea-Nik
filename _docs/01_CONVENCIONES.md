@@ -134,7 +134,8 @@ Y `VstiControl_<Vsti>_config.lua`, uno por VSTi (`VstiControl_ModoBass_config.lu
 `VstiControl_AmpleGuitar_config.lua`: controles, octavas y rangos propios de
 cada VSTi; ver `features/vsti_control.md`).
 Y `TempoTools_config.lua` (pre-roll por defecto, nombres de los tracks de click y
-count-in, parámetros del detector y del snap a transientes, tolerancia del ancla del modo continuar y valores iniciales de
+count-in, parámetros del detector y del snap a transientes, tolerancia del ancla 
+del modo continuar, umbral de aviso del downbeat fantasma y valores iniciales de
 la vista previa (beats internos, borrado de los taps y seguimiento de la reproducción); 
 ver `features/tempo_tap.md`). Y `GainRide_config.lua` (ventana de análisis, umbrales 
 de segmentación y de clasificación en sibilantes y plosivos, y parámetros del 

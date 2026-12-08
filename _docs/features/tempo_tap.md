@@ -54,7 +54,7 @@ markers de sección):
 
 | Archivo | Rol |
 |---|---|
-| `TempoTools/TempoTools_common_logic.lua` | nombres y colores de los taps, alta, borrado (`clear_taps` con su bloque de deshacer, `delete_taps` sin él) y `shift_taps` |
+| `TempoTools/TempoTools_common_logic.lua` | nombres y colores de los taps, alta (`add_tap` en el cursor, `add_downbeat_at` en una posición y con nombre dados), borrado (`clear_taps` con su bloque de deshacer, `delete_taps` sin él) y `shift_taps` |
 | `TempoTools/Nik_TempoTools_TapBeat.lua`, `Nik_TempoTools_TapDownbeat.lua` | acciones de tap, asignables a teclas |
 | `TempoTools/Nik_TempoTools_TapClear.lua` | borra todos los taps tras confirmar |
 | `TempoTools/TempoTapRead_common_logic.lua` | `read_taps`, `group` (compases y avisos), `pulses` |
@@ -66,6 +66,8 @@ markers de sección):
 | `TempoTools/TempoTapPreview_common_logic.lua` | modelo de la vista previa, sin ImGui: `new`, `recompute`, `toggle_lock`, `set_policy`, `set_interp_max`, `set_inner_beats`, `go_to`, `index_at`, `measures` |
 | `TempoTools/TempoTapPreviewUi_common_logic.lua` | ventana ReaImGui de la vista previa: `run` |
 | `TempoTools/Nik_TempoTools_Apply.lua` | acción principal: snap, vista previa, plan, aplicación y modo continuar |
+| `TempoTools/TempoTapGhost_common_logic.lua` | `ghost`: posición del downbeat de un compás que empieza en silencio, a partir de los downbeats a tempo que siguen a la pausa; `parse_timesig`, `following_downbeats` y `previous_pos` |
+| `TempoTools/Nik_TempoTools_GhostBar.lua` | acción sin UI: con el cursor en la pausa, crea el `TAP1 N/D` del fantasma |
 | `TempoTools/TempoTools_config.lua` | config en código |
 | `_Shared/ImGuiButtonStyle_common_logic.lua`, `_Shared/ImGuiEditorFocus_common_logic.lua` | botones de la ventana y foco de vuelta a REAPER |
 | `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor |
@@ -161,8 +163,11 @@ continúa el mapa existente en lugar de rehacerlo.
   time selection olvidada activa este modo.
 - **Tempo libre:** un compás se declara con la cantidad de pulsos que haga falta
   (`TAP1 9/8`, `TAP1 2/4`) para que las barras caigan en puntos musicales. Un downbeat
-  sin ataque (compás que empieza en silencio) se calcula como `2·T1 − T2`, con T1 y T2
-  los dos downbeats siguientes, ya a tempo, y se marca "Sin snap". No conviene
+  sin ataque (compás que empieza en silencio) lo crea `Nik_TempoTools_GhostBar.lua`
+  con el cursor en la pausa. Su duración es la del primer compás a tempo, escalada por
+  la longitud en negras de cada compás (`2·T1 − T2` si miden lo mismo), con T1 y T2 los
+  dos downbeats siguientes, ya a tempo; avisa si el tempo del segundo compás difiere
+  más de `ghost_tempo_warn`. Se marca "Sin snap". No conviene
   calcularlo desde la frase de la voz: en el caso probado la voz no estaba sobre la
   grilla y ese cálculo daba un tempo un 21 % más lento que el medido tras la entrada
   del piano, con el fantasma 0,7 s corrido.
@@ -170,6 +175,8 @@ continúa el mapa existente en lugar de rehacerlo.
   arpegio de velocidad variable y pausa): repetición de tres compases ya mapeados,
   tramo con compases de 12/8, 9/8 y 2/4 con cierre calculado, y los tramos siguientes
   (6/8, 9/8, 2/4 y 4/4 con rallentando final), sin desvíos en la consola.
+  `Nik_TempoTools_GhostBar.lua` recreó el mismo fantasma sobre un respaldo y el mapa
+  aplicado quedó idéntico.
 
 ## 7. Snap a transientes
 
@@ -286,11 +293,8 @@ continúa el mapa existente en lugar de rehacerlo.
   cuyas filas `beat*` hay que bloquear a mano.
 - Tempo inicial desde el primer compás (`init_source`) en lugar de la mediana de los
   primeros 4, para canciones donde el primer compás difiere del tempo de la entrada.
-- Acción para el downbeat fantasma de un hold: con el cursor en la pausa, toma los dos
-  `TAP1` siguientes (T1 y T2) y crea un `TAP1 N/D` en `2·T1 − T2`, con el compás vigente
-  en el nombre, y avisa si el tempo implícito difiere del de los compases vecinos. Sin
-  UI. El fantasma queda bloqueado en la vista previa a mano hasta que exista la marca
-  de "sin snap" en el propio tap.
+- Que el fantasma de `Nik_TempoTools_GhostBar.lua` nazca bloqueado: hoy hay que
+  tildar "Sin snap" a mano en la vista previa (ver la marca persistente en el propio tap).
 - Transición lineal de tempo en rallentandos largos: el plan escribe todos los markers
   sin tempo lineal.
 - Mostrar en la vista previa los avisos de lectura de `Read.group` (compás inferido
