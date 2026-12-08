@@ -65,7 +65,7 @@ markers de sección):
 | `TempoTools/TempoTapSnap_common_logic.lua` | `run`: snap en memoria, con regla de rechazo, puntos bloqueados y caché de detección |
 | `TempoTools/TempoTapPreview_common_logic.lua` | modelo de la vista previa, sin ImGui: `new`, `recompute`, `toggle_lock`, `set_policy`, `set_interp_max`, `set_inner_beats`, `go_to`, `index_at`, `measures` |
 | `TempoTools/TempoTapPreviewUi_common_logic.lua` | ventana ReaImGui de la vista previa: `run` |
-| `TempoTools/Nik_TempoTools_Apply.lua` | acción principal: snap, vista previa, plan y aplicación |
+| `TempoTools/Nik_TempoTools_Apply.lua` | acción principal: snap, vista previa, plan, aplicación y modo continuar |
 | `TempoTools/TempoTools_config.lua` | config en código |
 | `_Shared/ImGuiButtonStyle_common_logic.lua`, `_Shared/ImGuiEditorFocus_common_logic.lua` | botones de la ventana y foco de vuelta a REAPER |
 | `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor |
@@ -124,7 +124,11 @@ desplazamiento cero.
   Ctrl+Z los devuelve.
 - **Count-in:** track `COUNT IN`. Se pasa a timebase beats si no lo está y se avisa
   si su largo no coincide con los compases del pre-roll. No se mueve.
-- **Otros items:** no se tocan.
+- **Otros items:** no se tocan. Un item MIDI en timebase Time conserva sus posiciones
+  al cambiar el mapa, pero no se mueve con el desplazamiento: hay que correrlo a mano
+  la misma cantidad que los stems. En timebase beats cambia de largo y de posición con
+  cada cambio del mapa. El MIDI transcrito a tempo fijo (Prism) queda sincronizado con
+  el audio en segundos; solo su grilla es la equivocada.
 - **Mapa de tempo:** se borran los markers entre el inicio y el último downbeat,
   se fija el tempo inicial en un marker en 0, se insertan los del plan y se
   restituye en una segunda pasada la posición de los markers posteriores
@@ -133,6 +137,39 @@ desplazamiento cero.
   numeración de compases consecutiva. Validado con pasadas por downbeats y por
   beat, 6/8 declarado y 3/4 inferido antes del snap, y con el snap integrado en un
   12/8 de una canción real, un 6/8 declarado y un 3/4 suelto sin declarar.
+
+### Modo continuar
+
+Con una time selection activa, `Apply` procesa solo los taps de esa selección y
+continúa el mapa existente en lugar de rehacerlo.
+
+- **Ancla:** el primer `TAP1` del tramo se lleva al inicio de compás más cercano del
+  mapa (`nearest_bar_start`, con `TimeMap2_timeToBeats` y `TimeMap2_beatsToTime`). Si
+  está a más de `continue_anchor_tolerance` se avisa y no se aplica.
+- **Compás vigente:** el compás en el ancla sale del mapa (`TimeMap_GetTimeSigAtTime`)
+  y es el de partida de `Read.group`. El compás justo antes del ancla (`prev_num`,
+  `prev_den`) decide si el primer marker lleva compás. Un tramo que cambia de compás
+  respecto del anterior declara `TAP1 N/D` en el ancla.
+- **No se toca:** desplazamiento (cero), pre-roll, tempo inicial, stems, count-in ni lo
+  anterior al ancla. Sí se ajusta el largo del click (`fit_click`).
+- **Mapa:** `Map.apply` borra y reescribe solo entre el ancla (con `CONTINUE_EPS` de
+  margen) y el último downbeat; el marker de cierre de la corrida anterior, que cae en
+  el ancla, se reemplaza.
+- **Encadenar tramos:** cada tramo arranca en el último downbeat del anterior, sin
+  superponerse, así que los ajustes manuales de markers de tramos previos se conservan.
+  Los taps no se borran: el ancla es un `TAP1` que tiene que seguir existiendo. Una
+  time selection olvidada activa este modo.
+- **Tempo libre:** un compás se declara con la cantidad de pulsos que haga falta
+  (`TAP1 9/8`, `TAP1 2/4`) para que las barras caigan en puntos musicales. Un downbeat
+  sin ataque (compás que empieza en silencio) se calcula como `2·T1 − T2`, con T1 y T2
+  los dos downbeats siguientes, ya a tempo, y se marca "Sin snap". No conviene
+  calcularlo desde la frase de la voz: en el caso probado la voz no estaba sobre la
+  grilla y ese cálculo daba un tempo un 21 % más lento que el medido tras la entrada
+  del piano, con el fantasma 0,7 s corrido.
+- **Validado** en una canción en 12/8 con un tramo de tempo libre (calderón con
+  arpegio de velocidad variable y pausa): repetición de tres compases ya mapeados,
+  tramo con compases de 12/8, 9/8 y 2/4 con cierre calculado, y los tramos siguientes
+  (6/8, 9/8, 2/4 y 4/4 con rallentando final), sin desvíos en la consola.
 
 ## 7. Snap a transientes
 
@@ -241,6 +278,21 @@ desplazamiento cero.
 
 ## 8. Pendientes
 
+- Mostrar en la vista previa el número de compás real del proyecto: hoy numera desde 1
+  el primer compás del tramo (`TimeMap2_timeToBeats` en el inicio de cada compás).
+- Tercer valor de `snap_inner_beats` ("solo los tapeados"): los beats con tap propio
+  se tratan normal y los `beat*` quedan `inert`. Hoy apagado ignora los beats tapeados
+  y encendido puede pasar a un marker por beat compases por compás sin taps de beat,
+  cuyas filas `beat*` hay que bloquear a mano.
+- Tempo inicial desde el primer compás (`init_source`) en lugar de la mediana de los
+  primeros 4, para canciones donde el primer compás difiere del tempo de la entrada.
+- Acción para el downbeat fantasma de un hold: con el cursor en la pausa, toma los dos
+  `TAP1` siguientes (T1 y T2) y crea un `TAP1 N/D` en `2·T1 − T2`, con el compás vigente
+  en el nombre, y avisa si el tempo implícito difiere del de los compases vecinos. Sin
+  UI. El fantasma queda bloqueado en la vista previa a mano hasta que exista la marca
+  de "sin snap" en el propio tap.
+- Transición lineal de tempo en rallentandos largos: el plan escribe todos los markers
+  sin tempo lineal.
 - Mostrar en la vista previa los avisos de lectura de `Read.group` (compás inferido
   por conteo, taps ignorados antes del primer y después del último downbeat, dobles
   pulsaciones, nombres de compás inválidos), que `Apply` hoy descarta.
@@ -258,8 +310,8 @@ desplazamiento cero.
 - Probar un count-in de un compás (`PREROLL_OVERRIDE` en la sonda de items).
 - Proyectos con más items, markers o regiones; restitución de tempo markers
   posteriores al último downbeat.
-- Generalizar el factor de BPM a todos los denominadores (negras por pulso: 4/den,
-  1,5 para compuestos).
+- Generalizar el factor de BPM a todos los denominadores, p. ej. 5/8, que hoy se omite
+  aunque la sección 5 lo mide (negras por pulso: 4/den, 1,5 para compuestos).
 - Revisar la fórmula de `features/tempo_mapping.md` y `convert_simple_to_compound.lua`
   contra la medición de la sección 5 con un caso real de ReaBeat.
 - Mover `is_instrumental` a `_Shared/`: hoy `TempoTools` carga el módulo del importador.
