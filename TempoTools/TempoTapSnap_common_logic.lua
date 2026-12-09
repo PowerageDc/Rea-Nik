@@ -194,7 +194,7 @@ local function run_once(measures, coll, cfg, extra)
     locked = extra.locked,
     skip = extra.skip,
     cache = extra.cache,
-    opts = { min_ratio = cfg.snap_min_ratio, abs_floor = cfg.snap_abs_floor },
+    opts = { min_ratio = cfg.snap_min_ratio, abs_floor = cfg.snap_abs_floor, env = extra.env },
   }
 
   snap_points(flatten(ms, closing), "down", ctx)
@@ -258,7 +258,8 @@ end
 -- Ajusta los taps al audio. No modifica `measures` ni el proyecto.
 -- opts.locked: set { [índice de punto] = true } de puntos que se dejan como se
 -- tocaron. opts.cache: tabla que se conserva entre corridas para no repetir la
--- detección.
+-- detección. opts.env: tabla que se conserva entre corridas para no volver a leer
+-- el audio de los items.
 -- Un punto de baja confianza y dudoso a la vez no se ancla: se corre de nuevo
 -- tratándolo como un punto sin ataque.
 -- Devuelve { measures, points, median_shift, irregularity_raw, irregularity_new }.
@@ -275,6 +276,7 @@ function M.run(measures, coll, cfg, opts)
     locked = opts.locked or {},
     skip = {},
     cache = opts.cache or {},
+    env = opts.env or {},
   }
   local res = run_once(measures, coll, cfg, extra)
 

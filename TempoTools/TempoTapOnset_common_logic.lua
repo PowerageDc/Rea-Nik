@@ -5,6 +5,9 @@ local M = {}
 
 local SR = 22050
 local HOP = 0.002
+local PER_BLOCK = math.floor(SR * HOP + 0.5)
+local BLOCK = PER_BLOCK / SR
+local CHUNK_BLOCKS = 2000
 local CONTEXT = 0.3
 local MEDIAN_EPS = 1e-4
 local PEAK_RADIUS = 2
@@ -22,54 +25,87 @@ local function median_of(list)
   return (s[n // 2] + s[n // 2 + 1]) / 2
 end
 
--- Amplitud (valor eficaz) por bloques de HOP segundos entre t0 y t1, en tiempo de
--- proyecto. Devuelve la lista, o nil si el item no tiene audio en ese rango.
-local function block_amplitude(info, t0, t1)
-  local take = reaper.GetActiveTake(info.item)
-  if not take or reaper.TakeIsMIDI(take) then return nil end
-  local n_blocks = math.floor((t1 - t0) / HOP)
-  if n_blocks < 8 then return nil end
-  local per_block = math.floor(SR * HOP + 0.5)
-  local n = n_blocks * per_block
-
-  local acc = reaper.CreateTakeAudioAccessor(take)
-  local buf = reaper.new_array(n * 2)
-  local ok = reaper.GetAudioAccessorSamples(acc, SR, 2, t0 - info.pos, n, buf)
-  reaper.DestroyAudioAccessor(acc)
-  if ok ~= 1 then return nil end
-
-  local s = buf.table()
-  local amp = {}
-  local idx = 1
-  for b = 1, n_blocks do
-    local sum = 0
-    for _ = 1, per_block do
-      local m = (s[idx] + s[idx + 1]) * 0.5
-      sum = sum + m * m
-      idx = idx + 2
-    end
-    amp[b] = math.sqrt(sum / per_block)
+-- Amplitud (valor eficaz) por bloques de BLOCK segundos en una grilla fija de tiempo
+-- de proyecto: el bloque b cubre [b * BLOCK, (b + 1) * BLOCK). Se calcula por trozos de
+-- CHUNK_BLOCKS bloques, una sola vez por item y trozo, y se guarda en env.
+-- Devuelve el trozo, o false si el item no tiene audio ahí.
+local function load_chunk(info, env, c)
+  local entry = env[info.item]
+  if not entry then
+    entry = {}
+    env[info.item] = entry
   end
-  return amp
-end
+  local chunk = entry[c]
+  if chunk ~= nil then return chunk end
 
-local function summed_amplitude(items, t0, t1)
-  local total
-  for _, info in ipairs(items) do
-    local amp = block_amplitude(info, t0, t1)
-    if amp then
-      if not total then
-        total = amp
-      else
-        for i = 1, #amp do total[i] = total[i] + amp[i] end
+  chunk = false
+  local take = reaper.GetActiveTake(info.item)
+  if take and not reaper.TakeIsMIDI(take) then
+    local start = c * CHUNK_BLOCKS * BLOCK - info.pos
+    local lead = 0
+    if start < 0 then
+      lead = math.min(CHUNK_BLOCKS, math.ceil(-start / BLOCK))
+      start = start + lead * BLOCK
+    end
+    local blocks = CHUNK_BLOCKS - lead
+    if blocks > 0 then
+      local n = blocks * PER_BLOCK
+      local acc = reaper.CreateTakeAudioAccessor(take)
+      local buf = reaper.new_array(n * 2)
+      local ok = reaper.GetAudioAccessorSamples(acc, SR, 2, start, n, buf)
+      reaper.DestroyAudioAccessor(acc)
+      if ok == 1 then
+        local s = buf.table()
+        local amp = {}
+        for b = 1, lead do amp[b] = 0 end
+        local idx = 1
+        for b = lead + 1, CHUNK_BLOCKS do
+          local sum = 0
+          for _ = 1, PER_BLOCK do
+            local m = (s[idx] + s[idx + 1]) * 0.5
+            sum = sum + m * m
+            idx = idx + 2
+          end
+          amp[b] = math.sqrt(sum / PER_BLOCK)
+        end
+        chunk = amp
       end
     end
   end
-  return total
+  entry[c] = chunk
+  return chunk
+end
+
+-- Suma de la amplitud de los items entre t0 y t1. Devuelve la lista de bloques y el
+-- índice global del primero, o nil si ningún item tiene audio en ese rango.
+local function summed_amplitude(items, env, t0, t1)
+  local first = math.floor(t0 / BLOCK)
+  local n = math.floor((t1 - t0) / BLOCK)
+  if n < 8 then return nil end
+  local last = first + n - 1
+
+  local total = {}
+  for i = 1, n do total[i] = 0 end
+  local found = false
+  for _, info in ipairs(items) do
+    for c = first // CHUNK_BLOCKS, last // CHUNK_BLOCKS do
+      local chunk = load_chunk(info, env, c)
+      if chunk then
+        found = true
+        local base = c * CHUNK_BLOCKS
+        for g = math.max(first, base), math.min(last, base + CHUNK_BLOCKS - 1) do
+          total[g - first + 1] = total[g - first + 1] + chunk[g - base + 1]
+        end
+      end
+    end
+  end
+  if not found then return nil end
+  return total, first
 end
 
 -- Ataques cerca de t_center, dentro de ±half_window, ordenados por cercanía.
 -- items: lista de items de audio cuya amplitud se suma.
+-- opts.env: tabla que se conserva entre llamadas para no volver a leer el audio.
 -- Cada ataque: { t, ratio }. ratio = subida de amplitud / amplitud mediana local.
 function M.candidates(items, t_center, half_window, opts)
   opts = opts or {}
@@ -78,7 +114,7 @@ function M.candidates(items, t_center, half_window, opts)
 
   local t0 = t_center - half_window - CONTEXT
   local t1 = t_center + half_window + CONTEXT
-  local amp = summed_amplitude(items, t0, t1)
+  local amp, first = summed_amplitude(items, opts.env or {}, t0, t1)
   if not amp then return {} end
 
   local level = median_of(amp) + MEDIAN_EPS
@@ -95,7 +131,7 @@ function M.candidates(items, t_center, half_window, opts)
 
   local out = {}
   for k = 1, #flux do
-    local t = t0 + (k - 0.5) * HOP
+    local t = (first + k - 0.5) * BLOCK
     if flux[k] > 0 and amp[k] >= floor and math.abs(t - t_center) <= half_window then
       local is_peak = true
       for j = math.max(1, k - PEAK_RADIUS), math.min(#flux, k + PEAK_RADIUS) do

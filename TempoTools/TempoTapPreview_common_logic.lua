@@ -115,7 +115,7 @@ function M.recompute(S)
     if S.lock_keys[l.key] then locked[k] = true end
   end
   S.locked = locked
-  local res = Snap.run(S.measures, S.coll, view_cfg(S), { locked = locked, cache = S.cache })
+  local res = Snap.run(S.measures, S.coll, view_cfg(S), { locked = locked, cache = S.cache, env = S.env })
   annotate(S, res)
   S.res = res
   S.summary = summarize(S, res)
@@ -137,6 +137,7 @@ function M.new(measures, coll, cfg, opts)
     bar_offset = opts.bar_offset or 0,
     lock_keys = load_locks(),
     cache = {},
+    env = {},
     policy = cfg.snap_unanchored,
     interp_max = cfg.snap_interp_max,
     inner_beats = Snap.inner_mode(cfg.snap_inner_beats),
