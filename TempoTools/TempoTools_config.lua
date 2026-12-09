@@ -28,4 +28,5 @@ return {
   follow_suspend = 3,
   refresh_auto = true,
   refresh_debounce = 0.3,
+  scan_slice = 0.03,
 }

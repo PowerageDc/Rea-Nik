@@ -103,6 +103,7 @@ local function snap_points(pts, kind, ctx)
   local cfg = ctx.cfg
   for k, pt in ipairs(pts) do
     if pt.kind == kind then
+      if ctx.progress then ctx.progress(kind, k, #pts) end
       if ctx.locked[k] then pt.b.locked = true end
       if ctx.skip[k] then pt.b.skipped = true end
     end
@@ -194,7 +195,13 @@ local function run_once(measures, coll, cfg, extra)
     locked = extra.locked,
     skip = extra.skip,
     cache = extra.cache,
-    opts = { min_ratio = cfg.snap_min_ratio, abs_floor = cfg.snap_abs_floor, env = extra.env },
+    progress = extra.progress,
+    opts = {
+      min_ratio = cfg.snap_min_ratio,
+      abs_floor = cfg.snap_abs_floor,
+      env = extra.env,
+      fetch = extra.fetch,
+    },
   }
 
   snap_points(flatten(ms, closing), "down", ctx)
@@ -259,7 +266,10 @@ end
 -- opts.locked: set { [índice de punto] = true } de puntos que se dejan como se
 -- tocaron. opts.cache: tabla que se conserva entre corridas para no repetir la
 -- detección. opts.env: tabla que se conserva entre corridas para no volver a leer
--- el audio de los items.
+-- el audio de los items. opts.fetch(info, c): pide un trozo de audio que falta en
+-- env; quien lo maneja lo decodifica y lo guarda en env antes de volver.
+-- opts.progress(kind, k, n): se llama por cada punto de la pasada
+-- "down" o "beat" (k de n).
 -- Un punto de baja confianza y dudoso a la vez no se ancla: se corre de nuevo
 -- tratándolo como un punto sin ataque.
 -- Devuelve { measures, points, median_shift, irregularity_raw, irregularity_new }.
@@ -277,6 +287,8 @@ function M.run(measures, coll, cfg, opts)
     skip = {},
     cache = opts.cache or {},
     env = opts.env or {},
+    fetch = opts.fetch,
+    progress = opts.progress,
   }
   local res = run_once(measures, coll, cfg, extra)
 

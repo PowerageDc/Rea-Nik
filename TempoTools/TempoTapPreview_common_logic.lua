@@ -6,6 +6,7 @@
 
 local script_dir = debug.getinfo(1, "S").source:match("@(.*[/\\])")
 local Snap = dofile(script_dir .. "TempoTapSnap_common_logic.lua")
+local Onset = dofile(script_dir .. "TempoTapOnset_common_logic.lua")
 
 local M = {}
 
@@ -13,6 +14,14 @@ local INTERP_MAX_LIMIT = 16
 M.INTERP_MAX_LIMIT = INTERP_MAX_LIMIT
 
 local INDEX_EPS = 0.001
+
+-- Cede el control al terminar el paso del escaneo en curso. Fuera de una corrutina o
+-- sin paso activo no hace nada.
+local function maybe_yield(S)
+  if S.slice_end and reaper.time_precise() >= S.slice_end and coroutine.isyieldable() then
+    coroutine.yield()
+  end
+end
 
 local function view_cfg(S)
   return setmetatable({
@@ -115,7 +124,9 @@ function M.recompute(S)
     if S.lock_keys[l.key] then locked[k] = true end
   end
   S.locked = locked
-  local res = Snap.run(S.measures, S.coll, view_cfg(S), { locked = locked, cache = S.cache, env = S.env })
+  local res = Snap.run(S.measures, S.coll, view_cfg(S), {
+    locked = locked, cache = S.cache, env = S.env, fetch = S.fetch, progress = S.report,
+  })
   annotate(S, res)
   S.res = res
   S.summary = summarize(S, res)
@@ -143,9 +154,55 @@ function M.new(measures, coll, cfg, opts)
     inner_beats = Snap.inner_mode(cfg.snap_inner_beats),
     clear_taps = cfg.clear_taps_after and true or false,
   }
-  M.recompute(S)
-  S.first_ms = S.last_ms
+  S.fetch = function(info, c)
+    if coroutine.isyieldable() then
+      coroutine.yield({ info = info, c = c })
+    end
+  end
+  S.report = function(kind, k, n)
+    S.pass = { kind = kind, k = k, n = n }
+    maybe_yield(S)
+  end
+  if opts.async then
+    S.pass = { kind = "down", k = 0, n = 0 }
+    S.scan_started = reaper.time_precise()
+    S.scan = coroutine.create(function() M.recompute(S) end)
+  else
+    M.recompute(S)
+    S.first_ms = S.last_ms
+  end
   return S
+end
+
+-- Avanza el escaneo inicial durante cfg.scan_slice segundos como máximo (un trozo de
+-- audio ya iniciado no se interrumpe). Requiere Preview.new con opts.async.
+-- Devuelve true mientras siga en curso. El estado S.res y S.summary existe recién
+-- cuando termina.
+function M.step(S)
+  if not S.scan then return false end
+  S.slice_end = reaper.time_precise() + S.cfg.scan_slice
+  while true do
+    local ok, request = coroutine.resume(S.scan)
+    if not ok then
+      local trace = debug.traceback(S.scan, tostring(request))
+      S.scan = nil
+      S.slice_end = nil
+      error(trace, 0)
+    end
+    if coroutine.status(S.scan) == "dead" then
+      S.scan = nil
+      S.slice_end = nil
+      S.first_ms = (reaper.time_precise() - S.scan_started) * 1000
+      return false
+    end
+    if request then
+      Onset.prefetch(S.env, request.info, request.c)
+    end
+    if reaper.time_precise() >= S.slice_end then
+      S.slice_end = nil
+      return true
+    end
+  end
 end
 
 -- Deja el punto k como se toco (o lo vuelve a anclar).

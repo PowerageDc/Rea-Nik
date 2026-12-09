@@ -29,16 +29,8 @@ end
 -- de proyecto: el bloque b cubre [b * BLOCK, (b + 1) * BLOCK). Se calcula por trozos de
 -- CHUNK_BLOCKS bloques, una sola vez por item y trozo, y se guarda en env.
 -- Devuelve el trozo, o false si el item no tiene audio ahí.
-local function load_chunk(info, env, c)
-  local entry = env[info.item]
-  if not entry then
-    entry = {}
-    env[info.item] = entry
-  end
-  local chunk = entry[c]
-  if chunk ~= nil then return chunk end
-
-  chunk = false
+local function decode_chunk(info, c)
+  local chunk
   local take = reaper.GetActiveTake(info.item)
   if take and not reaper.TakeIsMIDI(take) then
     local start = c * CHUNK_BLOCKS * BLOCK - info.pos
@@ -72,13 +64,44 @@ local function load_chunk(info, env, c)
       end
     end
   end
-  entry[c] = chunk
+  return chunk or false
+end
+
+-- Trozo de audio de un item desde env. Si falta y hay fetch, lo pide a quien maneja el
+-- escaneo, que lo decodifica y lo guarda en env antes de volver; si no, lo decodifica acá.
+local function load_chunk(info, env, c, fetch)
+  local entry = env[info.item]
+  if not entry then
+    entry = {}
+    env[info.item] = entry
+  end
+  local chunk = entry[c]
+  if chunk == nil and fetch then
+    fetch(info, c)
+    chunk = entry[c]
+  end
+  if chunk == nil then
+    chunk = decode_chunk(info, c)
+    entry[c] = chunk
+  end
   return chunk
+end
+
+-- Decodifica y guarda en env el trozo c del item si todavía no está.
+function M.prefetch(env, info, c)
+  local entry = env[info.item]
+  if not entry then
+    entry = {}
+    env[info.item] = entry
+  end
+  if entry[c] == nil then
+    entry[c] = decode_chunk(info, c)
+  end
 end
 
 -- Suma de la amplitud de los items entre t0 y t1. Devuelve la lista de bloques y el
 -- índice global del primero, o nil si ningún item tiene audio en ese rango.
-local function summed_amplitude(items, env, t0, t1)
+local function summed_amplitude(items, env, fetch, t0, t1)
   local first = math.floor(t0 / BLOCK)
   local n = math.floor((t1 - t0) / BLOCK)
   if n < 8 then return nil end
@@ -89,7 +112,7 @@ local function summed_amplitude(items, env, t0, t1)
   local found = false
   for _, info in ipairs(items) do
     for c = first // CHUNK_BLOCKS, last // CHUNK_BLOCKS do
-      local chunk = load_chunk(info, env, c)
+      local chunk = load_chunk(info, env, c, fetch)
       if chunk then
         found = true
         local base = c * CHUNK_BLOCKS
@@ -106,6 +129,8 @@ end
 -- Ataques cerca de t_center, dentro de ±half_window, ordenados por cercanía.
 -- items: lista de items de audio cuya amplitud se suma.
 -- opts.env: tabla que se conserva entre llamadas para no volver a leer el audio.
+-- opts.fetch(info, c): pide un trozo de audio que falta en env; quien lo maneja lo
+-- decodifica y lo guarda en env antes de volver.
 -- Cada ataque: { t, ratio }. ratio = subida de amplitud / amplitud mediana local.
 function M.candidates(items, t_center, half_window, opts)
   opts = opts or {}
@@ -114,7 +139,7 @@ function M.candidates(items, t_center, half_window, opts)
 
   local t0 = t_center - half_window - CONTEXT
   local t1 = t_center + half_window + CONTEXT
-  local amp, first = summed_amplitude(items, opts.env or {}, t0, t1)
+  local amp, first = summed_amplitude(items, opts.env or {}, opts.fetch, t0, t1)
   if not amp then return {} end
 
   local level = median_of(amp) + MEDIAN_EPS

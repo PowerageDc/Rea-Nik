@@ -242,7 +242,7 @@ local function finish(measures, snap, clear_taps)
   return true
 end
 
-local S = Preview.new(tapped, coll, cfg, { bar_offset = bar_offset_of(tapped) })
+local S = Preview.new(tapped, coll, cfg, { bar_offset = bar_offset_of(tapped), async = true })
 
 local function open_preview()
   PreviewUi.run(S, {

@@ -370,6 +370,20 @@ local function draw_buttons(ctx, S)
   return action
 end
 
+local PASS_LABELS = { down = "Downbeats", beat = "Beats" }
+
+-- Progreso del escaneo inicial: barra de la pasada en curso y botón Cancelar.
+-- Devuelve "cancel" o nil.
+local function draw_scan(ctx, S)
+  local p = S.pass
+  reaper.ImGui_Text(ctx, "Analizando el audio de los stems...")
+  reaper.ImGui_Text(ctx, "Pasada: " .. (PASS_LABELS[p.kind] or p.kind))
+  local fraction = p.n > 0 and p.k / p.n or 0
+  reaper.ImGui_ProgressBar(ctx, fraction, -1, 0, string.format("%d / %d", p.k, p.n))
+  reaper.ImGui_Text(ctx, string.format("%.1f s", reaper.time_precise() - S.scan_started))
+  if ButtonStyle.button(ctx, "Cancelar", "neutral", BUTTON_W) then return "cancel" end
+end
+
 -- Devuelve "apply", "cancel" o nil mientras la ventana sigue abierta.
 local function frame(ctx, S, st, handlers)
   local w = S.window
@@ -385,15 +399,19 @@ local function frame(ctx, S, st, handlers)
     local x, y = reaper.ImGui_GetWindowPos(ctx)
     local ww, hh = reaper.ImGui_GetWindowSize(ctx)
     S.window = { x = x, y = y, w = ww, h = hh }
-    poll_taps(S, st, handlers)
-    read_transport(S, st)
-    draw_summary(ctx, S)
-    reaper.ImGui_Separator(ctx)
-    draw_controls(ctx, S, st)
-    draw_refresh(ctx, S, st)
-    reaper.ImGui_Separator(ctx)
-    draw_table(ctx, S, st)
-    action = draw_buttons(ctx, S)
+    if S.scan then
+      action = draw_scan(ctx, S)
+    else
+      poll_taps(S, st, handlers)
+      read_transport(S, st)
+      draw_summary(ctx, S)
+      reaper.ImGui_Separator(ctx)
+      draw_controls(ctx, S, st)
+      draw_refresh(ctx, S, st)
+      reaper.ImGui_Separator(ctx)
+      draw_table(ctx, S, st)
+      action = draw_buttons(ctx, S)
+    end
     st.focus_tick()
     reaper.ImGui_End(ctx)
   end
@@ -422,6 +440,7 @@ function M.run(S, handlers)
   }
 
   local function loop()
+    Preview.step(S)
     local action = frame(ctx, S, st, handlers)
     if action == "apply" then
       handlers.on_apply(Preview.measures(S))
