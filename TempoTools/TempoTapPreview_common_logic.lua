@@ -22,18 +22,57 @@ local function view_cfg(S)
   }, { __index = S.cfg })
 end
 
--- Agrega a cada punto el compas, el beat, el origen y las marcas de lectura.
-local function annotate(S, res)
+local EXT_SECTION = "NikTempoTapLocks"
+local EXT_KEY = "keys"
+
+-- Bloqueos guardados en el proyecto: claves de marker separadas por coma.
+local function load_locks()
+  local _, text = reaper.GetProjExtState(0, EXT_SECTION, EXT_KEY)
+  local set = {}
+  for key in (text or ""):gmatch("[^,]+") do set[key] = true end
+  return set
+end
+
+local function save_locks(S)
+  local keys = {}
+  for key in pairs(S.lock_keys) do
+    if key:match("^[ti]") then keys[#keys + 1] = key end
+  end
+  table.sort(keys)
+  reaper.SetProjExtState(0, EXT_SECTION, EXT_KEY, table.concat(keys, ","))
+end
+
+-- Una etiqueta por punto, en el orden de Snap.run: compas, beat, origen y la clave
+-- estable del punto. La clave es el id del marker de su tap o, si no tiene tap
+-- propio, el del downbeat que lo reparte con su numero de beat. Sin ids (compases
+-- armados a mano) cae a una clave por indice, que no se guarda.
+local function build_labels(S)
   local labels = {}
+  local function add(bar, beat, origin, key)
+    labels[#labels + 1] = {
+      bar = bar, beat = beat, origin = origin, key = key or ("k" .. (#labels + 1)),
+    }
+  end
   for i, m in ipairs(S.measures) do
     for j, b in ipairs(m.beats) do
-      labels[#labels + 1] = { bar = i, beat = j, origin = b.origin }
+      local key
+      if b.id then
+        key = "t" .. b.id
+      elseif b.owner then
+        key = "i" .. b.owner .. "." .. j
+      end
+      add(i, j, b.origin, key)
     end
   end
-  labels[#labels + 1] = { bar = #S.measures + 1, beat = 1, origin = "tapped" }
+  local last = S.measures[#S.measures]
+  add(#S.measures + 1, 1, "tapped", last.close_id and ("t" .. last.close_id) or nil)
+  return labels
+end
 
+-- Agrega a cada punto el compas, el beat, el origen y las marcas de lectura.
+local function annotate(S, res)
   for k, p in ipairs(res.points) do
-    local l = labels[k]
+    local l = S.labels[k]
     p.bar, p.beat, p.origin = l.bar + S.bar_offset, l.beat, l.origin
     p.low = p.status == "snapped" and p.ratio < S.cfg.snap_high_ratio
   end
@@ -69,10 +108,18 @@ local function summarize(S, res)
 end
 
 function M.recompute(S)
-  local res = Snap.run(S.measures, S.coll, view_cfg(S), { locked = S.locked, cache = S.cache })
+  local t0 = reaper.time_precise()
+  S.labels = build_labels(S)
+  local locked = {}
+  for k, l in ipairs(S.labels) do
+    if S.lock_keys[l.key] then locked[k] = true end
+  end
+  S.locked = locked
+  local res = Snap.run(S.measures, S.coll, view_cfg(S), { locked = locked, cache = S.cache })
   annotate(S, res)
   S.res = res
   S.summary = summarize(S, res)
+  S.last_ms = (reaper.time_precise() - t0) * 1000
 end
 
 -- measures: salida de Read.group. coll: salida de Items.collect.
@@ -88,7 +135,7 @@ function M.new(measures, coll, cfg, opts)
     coll = coll,
     cfg = cfg,
     bar_offset = opts.bar_offset or 0,
-    locked = {},
+    lock_keys = load_locks(),
     cache = {},
     policy = cfg.snap_unanchored,
     interp_max = cfg.snap_interp_max,
@@ -96,6 +143,7 @@ function M.new(measures, coll, cfg, opts)
     clear_taps = cfg.clear_taps_after and true or false,
   }
   M.recompute(S)
+  S.first_ms = S.last_ms
   return S
 end
 
@@ -103,8 +151,38 @@ end
 function M.toggle_lock(S, k)
   local p = S.res.points[k]
   if not p or p.inert then return end
-  S.locked[k] = (not S.locked[k]) or nil
+  local key = S.labels[k].key
+  S.lock_keys[key] = (not S.lock_keys[key]) or nil
+  save_locks(S)
   M.recompute(S)
+end
+
+-- Reemplaza los compases de entrada (taps movidos, agregados o borrados) y
+-- recalcula sobre la cache y los bloqueos, que siguen a su marker. Sin compases no
+-- hay snap posible: se conserva el resultado anterior y el motivo queda en
+-- S.refresh_error. Devuelve true si recalculo.
+function M.refresh(S, measures, bar_offset, reason)
+  if not measures or #measures == 0 then
+    S.refresh_error = reason or "sin compases"
+    return false
+  end
+  S.measures = measures
+  S.bar_offset = bar_offset or S.bar_offset
+  S.refresh_error = nil
+  M.recompute(S)
+  return true
+end
+
+function M.clear_locks(S)
+  S.lock_keys = {}
+  save_locks(S)
+  M.recompute(S)
+end
+
+-- Descarta los bloqueos guardados sin recalcular.
+function M.forget_locks(S)
+  S.lock_keys = {}
+  save_locks(S)
 end
 
 -- policy: "interpolate" o "keep".

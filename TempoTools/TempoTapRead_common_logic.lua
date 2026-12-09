@@ -39,7 +39,7 @@ function M.read_taps()
   local taps = {}
   local i = 0
   while true do
-    local ret, is_region, pos, _, name = reaper.EnumProjectMarkers3(0, i)
+    local ret, is_region, pos, _, name, idx = reaper.EnumProjectMarkers3(0, i)
     if ret == 0 then break end
     if not is_region and Base.is_tap_name(name) then
       local is_down = name ~= Base.NAME_BEAT
@@ -48,6 +48,7 @@ function M.read_taps()
         num, den = parse_timesig(name)
       end
       taps[#taps + 1] = {
+        id = idx,
         pos = pos,
         is_down = is_down,
         num = num,
@@ -59,6 +60,16 @@ function M.read_taps()
   end
   table.sort(taps, function(a, b) return a.pos < b.pos end)
   return taps
+end
+
+-- Huella de los taps: cambia si se mueve, agrega, borra o renombra alguno.
+function M.signature(taps)
+  local parts = {}
+  for i, t in ipairs(taps) do
+    parts[i] = string.format("%d:%.6f:%s", t.id or 0, t.pos,
+      t.is_down and ((t.num or 1) .. "/" .. (t.den or 1)) or "b")
+  end
+  return table.concat(parts, "|")
 end
 
 -- Agrupa los taps en compases, de downbeat a downbeat.
@@ -131,19 +142,22 @@ function M.group(taps, opts)
       end
     end
 
-    local beats = { { pos = first.pos, origin = "tapped" } }
+    local beats = { { pos = first.pos, origin = "tapped", id = first.id } }
     if mode == "beat" then
       for _, t in ipairs(mid) do
-        beats[#beats + 1] = { pos = t.pos, origin = "tapped" }
+        beats[#beats + 1] = { pos = t.pos, origin = "tapped", id = t.id }
       end
     else
       local span = last.pos - first.pos
       for j = 1, count - 1 do
-        beats[#beats + 1] = { pos = first.pos + span * j / count, origin = "interpolated" }
+        beats[#beats + 1] = {
+          pos = first.pos + span * j / count, origin = "interpolated", owner = first.id,
+        }
       end
     end
 
     measures[#measures + 1] = {
+      close_id = last.id,
       start = first.pos,
       finish = last.pos,
       num = cur_num,

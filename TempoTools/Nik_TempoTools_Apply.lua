@@ -23,23 +23,31 @@ local function warnings_text(list)
 end
 
 local coll = Items.collect(cfg)
-local taps = Read.read_taps()
 local scoped = false
 local ts_start, ts_end = reaper.GetSet_LoopTimeRange(false, false, 0, 0, false)
 if ts_end - ts_start > 0.001 then
-  local inside = {}
-  for _, t in ipairs(taps) do
-    if t.pos >= ts_start and t.pos <= ts_end then inside[#inside + 1] = t end
-  end
-  taps = inside
   scoped = true
 end
-local group_opts
-if scoped and #taps > 0 then
-  local num, den = reaper.TimeMap_GetTimeSigAtTime(0, taps[1].pos)
-  group_opts = { num = num, den = den }
+
+-- Lee los taps (los del time selection que habia al abrir, si lo hubo) y los agrupa.
+local function read_measures()
+  local taps = Read.read_taps()
+  if scoped then
+    local inside = {}
+    for _, t in ipairs(taps) do
+      if t.pos >= ts_start and t.pos <= ts_end then inside[#inside + 1] = t end
+    end
+    taps = inside
+  end
+  local group_opts
+  if scoped and #taps > 0 then
+    local num, den = reaper.TimeMap_GetTimeSigAtTime(0, taps[1].pos)
+    group_opts = { num = num, den = den }
+  end
+  return Read.group(taps, group_opts)
 end
-local tapped, group_warnings = Read.group(taps, group_opts)
+
+local tapped, group_warnings = read_measures()
 if #tapped == 0 then
   show("No hay compases para mapear:\n" .. warnings_text(group_warnings))
   return
@@ -70,6 +78,13 @@ end
 local function bar_number_at(t)
   local text = reaper.format_timestr_pos(t, "", 2)
   return tonumber(text:match("^(-?%d+)"))
+end
+
+-- Compases que se suman a la numeracion de la tabla en modo continuar.
+local function bar_offset_of(measures)
+  if not scoped then return 0 end
+  local anchor_bar = bar_number_at(nearest_bar_start(measures[1].start) + 0.001)
+  return anchor_bar and anchor_bar - 1 or 0
 end
 
 local function finish_continue(measures, snap, clear_taps)
@@ -223,17 +238,26 @@ local function finish(measures, snap, clear_taps)
   return true
 end
 
-local bar_offset = 0
-if scoped then
-  local anchor_bar = bar_number_at(nearest_bar_start(tapped[1].start) + 0.001)
-  if anchor_bar then bar_offset = anchor_bar - 1 end
-end
-local S = Preview.new(tapped, coll, cfg, { bar_offset = bar_offset })
+local S = Preview.new(tapped, coll, cfg, { bar_offset = bar_offset_of(tapped) })
 
 local function open_preview()
   PreviewUi.run(S, {
+    signature = function()
+      return Read.signature(Read.read_taps())
+    end,
+    reload = function()
+      local measures, warnings = read_measures()
+      if #measures == 0 then
+        return measures, nil, warnings[1] and warnings[1].text or "sin compases"
+      end
+      return measures, bar_offset_of(measures)
+    end,
     on_apply = function(measures)
-      if not finish(measures, S.summary, S.clear_taps) then open_preview() end
+      if finish(measures, S.summary, S.clear_taps) then
+        Preview.forget_locks(S)
+      else
+        open_preview()
+      end
     end,
     on_cancel = function() end,
   })

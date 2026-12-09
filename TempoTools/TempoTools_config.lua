@@ -26,4 +26,6 @@ return {
   follow_default = true,
   follow_band = 0.25,
   follow_suspend = 3,
+  refresh_auto = true,
+  refresh_debounce = 0.3,
 }

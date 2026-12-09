@@ -26,6 +26,7 @@ local COLORS = {
 
 local STRIPE_W = 4
 local GUTTER_W = STRIPE_W + 6
+local POLL_INTERVAL = 0.25
 
 local INNER_MODES = {
   { "all", "Todos (tocados o segun los ataques)" },
@@ -111,6 +112,53 @@ local function draw_controls(ctx, S, st)
   if st.follow and suspended(st) then
     reaper.ImGui_SameLine(ctx)
     reaper.ImGui_TextColored(ctx, COLORS.dim, "scroll manual: el seguimiento espera")
+  end
+end
+
+local function reload(S, st, handlers)
+  local measures, bar_offset, reason = handlers.reload()
+  Preview.refresh(S, measures, bar_offset, reason)
+  st.sig = handlers.signature()
+  st.pending_sig, st.pending_since = nil, nil
+  if st.selected and st.selected > #S.res.points then st.selected = nil end
+end
+
+-- Detecta taps movidos, agregados o borrados a mano y recalcula cuando la huella
+-- lleva refresh_debounce segundos estable. Sin handlers de recarga no hace nada.
+local function poll_taps(S, st, handlers)
+  if st.reload_now then
+    st.reload_now = false
+    reload(S, st, handlers)
+    return
+  end
+  local now = reaper.time_precise()
+  if not st.auto or now < st.next_poll then return end
+  st.next_poll = now + POLL_INTERVAL
+  local sig = handlers.signature()
+  if sig == st.sig then
+    st.pending_sig, st.pending_since = nil, nil
+  elseif sig ~= st.pending_sig then
+    st.pending_sig, st.pending_since = sig, now
+  elseif now - st.pending_since >= st.debounce then
+    reload(S, st, handlers)
+  end
+end
+
+local function draw_refresh(ctx, S, st)
+  if not st.can_reload then reaper.ImGui_BeginDisabled(ctx) end
+  if ButtonStyle.button(ctx, "Releer taps", "neutral", 110) then st.reload_now = true end
+  if not st.can_reload then reaper.ImGui_EndDisabled(ctx) end
+  reaper.ImGui_SameLine(ctx)
+  local none = S.summary.locked == 0
+  if none then reaper.ImGui_BeginDisabled(ctx) end
+  if ButtonStyle.button(ctx, "Quitar bloqueos", "neutral", 130) then Preview.clear_locks(S) end
+  if none then reaper.ImGui_EndDisabled(ctx) end
+  reaper.ImGui_SameLine(ctx)
+  reaper.ImGui_TextColored(ctx, COLORS.dim, string.format(
+    "Escaneo inicial %.1f s | ultimo calculo %.0f ms", S.first_ms / 1000, S.last_ms))
+  if S.refresh_error then
+    reaper.ImGui_SameLine(ctx)
+    reaper.ImGui_TextColored(ctx, COLORS.outlier, "taps no validos: " .. S.refresh_error)
   end
 end
 
@@ -315,12 +363,15 @@ local function draw_buttons(ctx, S)
   local action
   if ButtonStyle.button(ctx, "Cancelar", "neutral", BUTTON_W) then action = "cancel" end
   reaper.ImGui_SameLine(ctx)
+  local blocked = S.refresh_error ~= nil
+  if blocked then reaper.ImGui_BeginDisabled(ctx) end
   if ButtonStyle.button(ctx, "Aplicar", "primary", BUTTON_W) then action = "apply" end
+  if blocked then reaper.ImGui_EndDisabled(ctx) end
   return action
 end
 
 -- Devuelve "apply", "cancel" o nil mientras la ventana sigue abierta.
-local function frame(ctx, S, st)
+local function frame(ctx, S, st, handlers)
   local w = S.window
   if w then
     reaper.ImGui_SetNextWindowPos(ctx, w.x, w.y, reaper.ImGui_Cond_FirstUseEver())
@@ -334,10 +385,12 @@ local function frame(ctx, S, st)
     local x, y = reaper.ImGui_GetWindowPos(ctx)
     local ww, hh = reaper.ImGui_GetWindowSize(ctx)
     S.window = { x = x, y = y, w = ww, h = hh }
+    poll_taps(S, st, handlers)
     read_transport(S, st)
     draw_summary(ctx, S)
     reaper.ImGui_Separator(ctx)
     draw_controls(ctx, S, st)
+    draw_refresh(ctx, S, st)
     reaper.ImGui_Separator(ctx)
     draw_table(ctx, S, st)
     action = draw_buttons(ctx, S)
@@ -354,16 +407,22 @@ end
 function M.run(S, handlers)
   local ctx = reaper.ImGui_CreateContext("Tempo taps - vista previa", 0)
   local cfg = S.cfg
+  local can_reload = handlers.reload ~= nil and handlers.signature ~= nil
   local st = {
     focus_tick = EditorFocus.new(ctx, reaper.GetMainHwnd),
     follow = cfg.follow_default and true or false,
     band = cfg.follow_band,
     suspend = cfg.follow_suspend,
     suspend_until = 0,
+    can_reload = can_reload,
+    auto = can_reload and cfg.refresh_auto and true or false,
+    debounce = cfg.refresh_debounce or 0.3,
+    next_poll = 0,
+    sig = can_reload and handlers.signature() or nil,
   }
 
   local function loop()
-    local action = frame(ctx, S, st)
+    local action = frame(ctx, S, st, handlers)
     if action == "apply" then
       handlers.on_apply(Preview.measures(S))
     elseif action == "cancel" then
