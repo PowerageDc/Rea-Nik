@@ -138,7 +138,8 @@ nombres de los tracks de click y count-in, parámetros del detector y del snap a
 transientes, tolerancia del ancla del modo continuar, umbral de aviso del
 downbeat fantasma y valores iniciales de la vista previa (beats internos, borrado
 de los taps y seguimiento de la reproducción) y tope de distancia del repaso de
-taps (`tapfix_*`); ver `features/tempo_tap.md`). 
+taps (`tapfix_*`), refresco de la vista previa (`refresh_*`) y paso del escaneo
+(`scan_slice`); ver `features/tempo_tap.md`). 
 Y `GainRide_config.lua` (ventana de análisis, umbrales de segmentación y de 
 clasificación en sibilantes y plosivos, y parámetros del apply: topes de ganancia, 
 rampas y offset por clase; vive dentro de `GainRide/`, el panel parte de estos 

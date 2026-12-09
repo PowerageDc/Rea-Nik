@@ -26,10 +26,10 @@ Plan.build   → tempo inicial, pre-roll, desplazamiento y tempo markers
 Apply        → mueve stems y taps, ajusta el click, mapa de tempo, verificación
 ```
 
-`Nik_TempoTools_Apply.lua` corre el snap y abre la vista previa; al aplicar,
-`Plan.build` recibe los compases resultantes y siguen el diálogo de pre-roll y la
-confirmación. Cancelar cualquiera de los dos reabre la vista previa con el mismo
-estado; cancelar o cerrar la ventana termina el script sin tocar el proyecto.
+`Nik_TempoTools_Apply.lua` abre la vista previa, que corre el snap por pasos; al 
+aplicar, `Plan.build` recibe los compases resultantes y siguen el diálogo de pre-roll
+y la confirmación. Cancelar cualquiera de los dos reabre la vista previa con el 
+mismo estado; cancelar o cerrar la ventana termina el script sin tocar el proyecto.
 
 ## 2. Taps
 
@@ -81,14 +81,14 @@ Acciones sin UI para corregir los taps con el cursor detenido antes de correr
 | `TempoTools/TempoTools_common_logic.lua` | nombres y colores de los taps, alta (`add_tap` en el cursor, `add_downbeat_at` en una posición y con nombre dados), borrado (`clear_taps` con su bloque de deshacer, `delete_taps` sin él) y `shift_taps` |
 | `TempoTools/Nik_TempoTools_TapBeat.lua`, `Nik_TempoTools_TapDownbeat.lua` | acciones de tap, asignables a teclas |
 | `TempoTools/Nik_TempoTools_TapClear.lua` | borra todos los taps tras confirmar |
-| `TempoTools/TempoTapRead_common_logic.lua` | `read_taps`, `group` (compases y avisos), `pulses` |
+| `TempoTools/TempoTapRead_common_logic.lua` | `read_taps` (con el id de cada marker), `signature` (huella para detectar taps movidos), `group` (compases, con los ids de los markers y de los beats interpolados, y avisos), `pulses` |
 | `TempoTools/TempoTapPlan_common_logic.lua` | `build`: tempo inicial, pre-roll, desplazamiento y markers |
 | `TempoTools/TempoTapItems_common_logic.lua` | `collect`, `evaluate`, `apply` y `fit_click` sobre los items |
-| `TempoTools/TempoTapMap_common_logic.lua` | `apply` y `verify` del mapa de tempo |
-| `TempoTools/TempoTapOnset_common_logic.lua` | detector de ataques: `candidates`, `resolve` |
-| `TempoTools/TempoTapSnap_common_logic.lua` | `run`: snap en memoria, con regla de rechazo, puntos bloqueados y caché de detección |
-| `TempoTools/TempoTapPreview_common_logic.lua` | modelo de la vista previa, sin ImGui: `new`, `recompute`, `toggle_lock`, `set_policy`, `set_interp_max`, `set_inner_beats`, `go_to`, `index_at`, `measures` |
-| `TempoTools/TempoTapPreviewUi_common_logic.lua` | ventana ReaImGui de la vista previa: `run` |
+| `TempoTools/TempoTapMap_common_logic.lua` | `prepare_continue` (reajuste del marker previo en modo continuar), `apply` y `verify` del mapa de tempo |
+| `TempoTools/TempoTapOnset_common_logic.lua` | detector de ataques: `candidates`, `resolve` y `prefetch` (decodifica un trozo de audio en el cache) |
+| `TempoTools/TempoTapSnap_common_logic.lua` | `run`: snap en memoria, con regla de rechazo, puntos bloqueados, caché de detección y de envolvente (`opts.env`) y los ganchos `opts.fetch` y `opts.progress` del escaneo por pasos |
+| `TempoTools/TempoTapPreview_common_logic.lua` | modelo de la vista previa, sin ImGui: `new`, `step`, `recompute`, `refresh`, `toggle_lock`, `clear_locks`, `forget_locks`, `set_policy`, `set_interp_max`, `set_inner_beats`, `go_to`, `index_at`, `measures` |
+| `TempoTools/TempoTapPreviewUi_common_logic.lua` | ventana ReaImGui de la vista previa: `run`, con la barra de progreso del escaneo y el refresco automático |
 | `TempoTools/Nik_TempoTools_Apply.lua` | acción principal: snap, vista previa, plan, aplicación y modo continuar |
 | `TempoTools/TempoTapGhost_common_logic.lua` | `ghost`: posición del downbeat de un compás que empieza en silencio, a partir de los downbeats a tempo que siguen a la pausa; `parse_timesig`, `following_downbeats` y `previous_pos` |
 | `TempoTools/Nik_TempoTools_GhostBar.lua` | acción sin UI: con el cursor en la pausa, crea el `TAP1 N/D` del fantasma |
@@ -98,7 +98,7 @@ Acciones sin UI para corregir los taps con el cursor detenido antes de correr
 | `TempoTools/Nik_TempoTools_StemNext.lua`, `Nik_TempoTools_StemPrev.lua` | acciones del selector de stems, asignables a teclas |
 | `TempoTools/TempoTools_config.lua` | config en código |
 | `_Shared/ImGuiButtonStyle_common_logic.lua`, `_Shared/ImGuiEditorFocus_common_logic.lua` | botones de la ventana y foco de vuelta a REAPER |
-| `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor |
+| `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview, ScanCost, ScanEnv, Coroutine); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor; `ProbeScanCost` mide por etapas el costo de leer una ventana de audio en cinco posiciones, `ProbeScanEnv` imprime stems, referencias y un `Snap.run` completo, y `ProbeCoroutine` compara el detector directo contra el detector dentro de una corrutina |
 
 ## 4. Plan de tempo
 
@@ -178,18 +178,31 @@ desplazamiento cero.
 Con una time selection activa, `Apply` procesa solo los taps de esa selección y
 continúa el mapa existente en lugar de rehacerlo.
 
-- **Ancla:** el primer `TAP1` del tramo se lleva al inicio de compás más cercano del
-  mapa (`nearest_bar_start`, con `TimeMap2_timeToBeats` y `TimeMap2_beatsToTime`). Si
-  está a más de `continue_anchor_tolerance` se avisa y no se aplica.
+- **Ancla:** el primer `TAP1` del tramo conserva la posición que le dio el snap (la que
+  muestra la vista previa) y ahí cae el primer marker. El inicio de compás más cercano
+  del mapa (`nearest_bar_start`, con `TimeMap2_timeToBeats` y `TimeMap2_beatsToTime`)
+  identifica qué compás es el ancla; si el `TAP1` está a más de `continue_anchor_tolerance`
+  de él se avisa y no se aplica.
+- **Marker previo:** como el ancla se corre del inicio de compás vigente a la posición
+  del `TAP1`, `Map.prepare_continue` recalcula el tempo del último marker anterior al
+  tramo para que ese compás termine justo en el `TAP1` con las mismas negras:
+  `(negras hasta el inicio de compás − negras del marker) × 60 / (TAP1 − posición del
+  marker)`, con `TimeMap2_timeToQN`. Equivale a arrastrar el marker con Ctrl+Alt, pero
+  calculado. Sin marker previo crea uno en 0 con el tempo del proyecto; si el previo
+  tiene transición lineal no se continúa. El diálogo de confirmación muestra el reajuste
+  (posición del marker, largo del tramo, bpm antes y después, en porcentaje); si el
+  `TAP1` está a menos de 0,5 ms del inicio de compás no se toca nada.
 - **Compás vigente:** el compás en el ancla sale del mapa (`TimeMap_GetTimeSigAtTime`)
   y es el de partida de `Read.group`. El compás justo antes del ancla (`prev_num`,
   `prev_den`) decide si el primer marker lleva compás. Un tramo que cambia de compás
   respecto del anterior declara `TAP1 N/D` en el ancla.
 - **No se toca:** desplazamiento (cero), pre-roll, tempo inicial, stems, count-in ni lo
-  anterior al ancla. Sí se ajusta el largo del click (`fit_click`).
-- **Mapa:** `Map.apply` borra y reescribe solo entre el ancla (con `CONTINUE_EPS` de
-  margen) y el último downbeat; el marker de cierre de la corrida anterior, que cae en
-  el ancla, se reemplaza.
+  anterior al ancla, salvo el tempo del marker previo. Sí se ajusta el largo del click
+  (`fit_click`).
+- **Mapa:** `Map.apply` reajusta el marker previo y borra y reescribe solo entre el
+  ancla (la más temprana entre el `TAP1` y el inicio de compás vigente, con
+  `CONTINUE_EPS` de margen) y el último downbeat; el marker de cierre de la corrida
+  anterior, que cae en el inicio de compás, se reemplaza. `verify` usa el mismo límite.
 - **Encadenar tramos:** cada tramo arranca en el último downbeat del anterior, sin
   superponerse, así que los ajustes manuales de markers de tramos previos se conservan.
   Los taps no se borran: el ancla es un `TAP1` que tiene que seguir existiendo. Una
@@ -210,13 +223,22 @@ continúa el mapa existente en lugar de rehacerlo.
   (6/8, 9/8, 2/4 y 4/4 con rallentando final), sin desvíos en la consola.
   `Nik_TempoTools_GhostBar.lua` recreó el mismo fantasma sobre un respaldo y el mapa
   aplicado quedó idéntico.
+- **Validado el ancla en el `TAP1`:** dos continuaciones, una con el `TAP1` antes y otra
+  después del inicio de compás vigente. El primer marker cae en el `TAP1` de la vista
+  previa, la verificación no reporta desvíos y Ctrl+Z devuelve el tempo del marker
+  previo.
 
 ## 7. Snap a transientes
 
-- **Detector** (`TempoTapOnset_common_logic.lua`): amplitud por bloques de 2 ms
-  desde un `AudioAccessor` solo en la ventana de cada tap; el ataque es la subida
-  de amplitud contra los bloques previos, normalizada por la amplitud mediana
-  local (`ratio`). Se acepta desde `snap_min_ratio`.
+- **Detector** (`TempoTapOnset_common_logic.lua`): amplitud por bloques de 44 muestras
+  a 22 050 Hz (1,9955 ms) en una grilla fija de tiempo de proyecto, calculada con un
+  `AudioAccessor` por trozos de 2000 bloques (unos 4 s) de cada item, una sola vez por
+  item y trozo (`opts.env`, que `Snap` y la vista previa conservan entre corridas). Cada
+  tap recorta su ventana de esa envolvente; el ataque es la subida de amplitud contra
+  los bloques previos, normalizada por la amplitud mediana local (`ratio`). Se acepta
+  desde `snap_min_ratio`. Las posiciones salen de esa grilla: antes cada bloque se
+  rotulaba con 2 ms en lugar de 1,9955 ms y quedaban ~1 ms tarde cerca del centro de la
+  ventana.
 - **Referencias** (`snap_references`): lista en orden de prioridad de nombres de
   track, `@instrumental` o `@all` (suma de todos los stems). Para cada tap gana la
   primera con un ataque en la ventana, aunque el item exista y esté en silencio.
@@ -243,9 +265,30 @@ continúa el mapa existente en lugar de rehacerlo.
   tocó; no se interpola y sirve de ancla para sus vecinos. El índice es estable
   mientras los compases de entrada no cambien.
 - **Caché:** `opts.cache` conserva la detección entre corridas (clave: referencia,
-  posición y ventana). La corrida inicial tarda de 1,2 s a 3,0 s en las canciones
-  probadas y los recálculos, milisegundos; cambiar la política de sin ataque no
-  vuelve a detectar.
+  posición y ventana) y `opts.env`, la envolvente de amplitud de cada item. Los
+  recálculos son milisegundos y cambiar la política de sin ataque no vuelve a detectar
+  ni a leer audio.
+- **Costo de la corrida inicial** (canción de 143 s con 6 stems MP3 a 44,1 kHz, 174 taps
+  y 465 puntos): leer una ventana de 0,8 s cuesta ~7,5 ms (decodificar ~6, pasar a
+  tabla ~0,7 y calcular la amplitud ~0,9), igual en cualquier posición del archivo y con
+  un acceso por lectura o uno reusado. El costo es puntos × referencias probadas ×
+  lectura:
+  - con `snap_inner_beats` en `"all"`, cada compás por compás suma sus beats interiores
+    (tres en un 4/4), así que 30 taps por compás son ~120 puntos y no 30;
+  - un punto sin ataque en `Drums` sigue por `Bass`, `@instrumental` y `@all`, lo que lo
+    multiplica por ~5 con la lista completa.
+
+  Con esa lista: 16,7 s leyendo cada ventana, ~9 s con la envolvente (decodificar un
+  stem entero ronda 1,4 s) y 11,7 a 12,1 s con el escaneo por pasos.
+- **Escaneo por pasos:** `Preview.new` con `opts.async` corre `recompute` dentro de una
+  corrutina y `Preview.step` la reanuda en cada frame durante `scan_slice` segundos;
+  mientras tanto la ventana muestra la barra de la pasada (downbeats y beats) y el botón
+  Cancelar. La lectura de audio de REAPER no funciona dentro de una corrutina: con el
+  mismo punto, `Nik_TempoTools_ProbeCoroutine.lua` da 4 candidatos leyendo directo y 0,
+  con los trozos "sin audio", dentro de ella. Por eso, cuando falta un trozo, el detector
+  cede un pedido (`opts.fetch`) y `step`, en el hilo principal, lo decodifica con
+  `Onset.prefetch` y reanuda; fuera de una corrutina `fetch` no hace nada y el detector
+  decodifica solo. Un trozo ya iniciado no se interrumpe (~40 ms).
 - **Beats internos** (`snap_inner_beats`, `true` por defecto; tres botones en la vista
   previa). `Snap.inner_mode` normaliza el valor:
   - `true` o `"all"`: los beats interiores, tocados o según los ataques, dan un marker
@@ -276,8 +319,9 @@ continúa el mapa existente en lugar de rehacerlo.
 ### Vista previa
 
 `Nik_TempoTools_Apply.lua` abre la ventana antes de calcular el plan
-(`TempoTapPreviewUi_common_logic.lua`, con el estado en
-`TempoTapPreview_common_logic.lua`). La corrida inicial del snap va antes de abrirla.
+(`TempoTapPreviewUi_common_logic.lua`, con el estado en `TempoTapPreview_common_logic.lua`). 
+La corrida inicial del snap corre por pasos con la ventana abierta, que muestra una
+barra de progreso en lugar de la tabla.
 
 - **Resumen:** conteos de ajustados, interpolados, sin cambio y sin marker; baja
   confianza, dudosos, rechazados y bloqueados (en gris los que están en cero);
@@ -325,14 +369,28 @@ continúa el mapa existente en lugar de rehacerlo.
   - Un clic en una fila detenido mueve el cursor sin desplazar la tabla; durante el
     play, sin buscar la reproducción.
 - **Aplicar y cancelar:** Aplicar entrega `Preview.measures` a `Plan.build`;
-  cancelar o cerrar con la X termina el script. La ventana recuerda posición y
-  tamaño para reabrirse donde estaba (ver §1).
-- Los bloqueos y las casillas no se guardan en el proyecto.
+  cancelar o cerrar con la X termina el script (también durante el escaneo inicial). La
+  ventana recuerda posición y tamaño para reabrirse donde estaba (ver §1).
+- **Refresco:** la ventana compara cada 0,25 s la huella de los taps (`Read.signature`:
+  id, posición, tipo y compás) y, cuando cambia y queda estable `refresh_debounce`
+  segundos, relee, reagrupa y recalcula sobre las cachés, así que mover, agregar o borrar
+  taps en el arrange no obliga a cerrar la ventana (`refresh_auto` lo activa; el botón
+  "Releer taps" lo hace a mano). Con menos de dos downbeats se conserva el resultado
+  anterior, aparece un aviso rojo y Aplicar queda deshabilitado.
+- **Bloqueos por marker:** cada punto se identifica por el id de su marker de REAPER
+  (`t<id>`), o por el del downbeat que reparte el beat y su número (`i<id>.<j>`), así que
+  el bloqueo sigue a su tap aunque se mueva. Se guardan en el proyecto (`ProjExtState`,
+  sección `NikTempoTapLocks`, clave `keys`), sobreviven a cerrar la ventana y se borran
+  al aplicar con éxito o con el botón "Quitar bloqueos".
+- **Tiempos:** la ventana muestra el escaneo inicial (tiempo real, con los cortes) y la
+  duración del último cálculo.
+- La casilla "Borrar los taps al aplicar" no se guarda en el proyecto.
 
 ## 8. Pendientes
 
 - Que el fantasma de `Nik_TempoTools_GhostBar.lua` nazca bloqueado: hoy hay que
-  tildar "Sin snap" a mano en la vista previa (ver la marca persistente en el propio tap).
+  tildar "Sin snap" a mano en la vista previa; queda guardado por marker, así que se
+  hace una sola vez, y el propio script podría crear el bloqueo con la clave `t<id>`.
 - Transición lineal de tempo en rallentandos largos: el plan escribe todos los markers
   sin tempo lineal.
 - Mostrar en la vista previa los avisos de lectura de `Read.group` (compás inferido
@@ -343,14 +401,13 @@ continúa el mapa existente en lugar de rehacerlo.
 - Mediana local para la marca de dudoso: la mediana global marca tramos enteros de
   ataques reales cuando el tap venía tarde (seis puntos seguidos de +54 a +69 ms con
   ratio de x12 a x18 en una canción de tempo medio).
-- Marca de "sin snap" en el propio tap (nombre o color): los bloqueos de la vista
-  previa no se guardan y una segunda corrida los pierde.
-- Refresco de la vista previa sin cerrarla: releer los taps y recalcular sobre la
-  caché cuando se mueven a mano en el arrange (por ejemplo, comparando un hash de
-  posiciones cada ~0,25 s), con los bloqueos indexados por el marker y no por la
-  posición en la lista, para que sobrevivan a mover taps y a reabrir. Medir antes por
-  etapas (lectura, detección, ventana) por qué el escaneo se siente de 8 a 10 s frente
-  a los 1,2 a 3,0 s medidos.
+- Guardar las envolventes de amplitud en disco (por archivo, tamaño y fecha) para que
+  reabrir `Apply` no vuelva a decodificar los stems: la corrida inicial de una canción
+  de 2:24 con 6 stems ronda los 12 s. No es urgente.
+- Verificar si REAPER reutiliza el número de un marker borrado: un bloqueo guardado
+  podría caer en un tap nuevo (el botón "Quitar bloqueos" lo limpia).
+- Comparar con más canciones los estados del snap (ajustado, interpolado, sin cambio)
+  tras el paso a la grilla de la envolvente: las posiciones pueden diferir ~1 ms.
 - Filtro "solo marcados" en la vista previa y atajo para saltar entre los puntos
   marcados. Marca de "ambiguo": dos ataques de fuerza comparable dentro de la
   ventana, con el segundo candidato visible en la fila.
