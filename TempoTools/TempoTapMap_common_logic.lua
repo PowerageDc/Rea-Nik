@@ -4,6 +4,8 @@ local EPS = 1e-6
 local POS_TOLERANCE = 0.001
 local BEAT_TOLERANCE = 0.01
 local CONTINUE_EPS = 0.01
+local MIN_SPAN = 0.05
+local SHIFT_EPS = 0.0005
 
 local function read_markers()
   local list = {}
@@ -14,6 +16,51 @@ local function read_markers()
   return list
 end
 
+-- Posición desde la que se reemplazan los markers del mapa.
+local function lower_bound(plan)
+  if not plan.continuing then return EPS end
+  local t = plan.first_pos
+  if plan.prev_adjust then t = math.min(t, plan.prev_adjust.bar_time) end
+  return t - CONTINUE_EPS
+end
+
+-- Continuación: el último marker previo al tramo se recalcula para que la línea de
+-- compás de la grilla vigente (bar_time) caiga en el primer downbeat del plan, con la
+-- misma cantidad de negras entre ambos. Devuelve el ajuste, o nil y el motivo.
+-- No modifica el proyecto.
+function M.prepare_continue(plan, bar_time)
+  local lower = math.min(plan.first_pos, bar_time) - CONTINUE_EPS
+  local prev
+  for _, mk in ipairs(read_markers()) do
+    if mk.pos < lower then prev = mk end
+  end
+
+  local adjust = {
+    bar_time = bar_time,
+    shift = plan.first_pos - bar_time,
+  }
+  if prev then
+    if prev.linear then
+      return nil, "El marker de tempo previo al tramo tiene transición lineal: no se puede reajustar."
+    end
+    adjust.pos, adjust.old_bpm = prev.pos, prev.bpm
+    adjust.qn_prev = reaper.TimeMap2_timeToQN(0, prev.pos)
+  else
+    local num, den, bpm = reaper.TimeMap_GetTimeSigAtTime(0, 0)
+    adjust.pos, adjust.old_bpm, adjust.num, adjust.den = 0, bpm, num, den
+    adjust.qn_prev = 0
+  end
+
+  adjust.span = plan.first_pos - adjust.pos
+  local qn = reaper.TimeMap2_timeToQN(0, bar_time) - adjust.qn_prev
+  if adjust.span < MIN_SPAN or qn <= 0 then
+    return nil, "El primer downbeat queda demasiado cerca del marker de tempo previo para reajustarlo."
+  end
+  adjust.new_bpm = qn * 60 / adjust.span
+  adjust.skip = math.abs(adjust.shift) < SHIFT_EPS
+  return adjust
+end
+
 -- Reemplaza el mapa de tempo desde el inicio (o desde el primer downbeat del plan,
 -- si es una continuación) hasta el último downbeat del plan.
 -- Los markers posteriores se conservan y se vuelven a su posición original
@@ -22,7 +69,7 @@ function M.apply(plan)
   local existing = read_markers()
   local in_range, tail = {}, {}
   local has_zero = false
-  local lower = plan.continuing and plan.first_pos - CONTINUE_EPS or EPS
+  local lower = lower_bound(plan)
   for _, mk in ipairs(existing) do
     if mk.pos <= EPS then
       has_zero = true
@@ -37,6 +84,25 @@ function M.apply(plan)
 
   for k = #in_range, 1, -1 do
     reaper.DeleteTempoTimeSigMarker(0, in_range[k])
+  end
+
+  local adjust = plan.prev_adjust
+  if plan.continuing and adjust and not adjust.skip then
+    local found
+    for i = 0, reaper.CountTempoTimeSigMarkers(0) - 1 do
+      local _, pos, _, _, _, num, den, linear = reaper.GetTempoTimeSigMarker(0, i)
+      if math.abs(pos - adjust.pos) < POS_TOLERANCE then
+        found = { idx = i, num = num, den = den, linear = linear }
+        break
+      end
+    end
+    if found then
+      reaper.SetTempoTimeSigMarker(0, found.idx, adjust.pos, -1, -1,
+        adjust.new_bpm, found.num, found.den, found.linear)
+    else
+      reaper.SetTempoTimeSigMarker(0, -1, 0, -1, -1,
+        adjust.new_bpm, adjust.num, adjust.den, false)
+    end
   end
 
   if not plan.continuing then
@@ -69,7 +135,7 @@ function M.verify(plan, tail)
   }
 
   local current = read_markers()
-  local lower = plan.continuing and plan.first_pos - CONTINUE_EPS or EPS
+  local lower = lower_bound(plan)
   for _, mk in ipairs(current) do
     if mk.pos > lower and mk.pos <= plan.last_pos + POS_TOLERANCE then
       report.inserted = report.inserted + 1

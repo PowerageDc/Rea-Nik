@@ -97,31 +97,35 @@ local function finish_continue(measures, snap, clear_taps)
     return false
   end
 
-  local anchored = {}
-  for i, m in ipairs(measures) do anchored[i] = m end
-  local first = {}
-  for k, v in pairs(head) do first[k] = v end
-  first.start = bar_t
-  first.beats = { { pos = bar_t, origin = head.beats[1].origin } }
-  for i = 2, #head.beats do first.beats[i] = head.beats[i] end
-  anchored[1] = first
-
   local prev_num, prev_den = reaper.TimeMap_GetTimeSigAtTime(0, bar_t - 0.001)
-  local plan, plan_warnings = build(anchored, 0, { num = prev_num, den = prev_den })
+  local plan, plan_warnings = build(measures, 0, { num = prev_num, den = prev_den })
   if not plan then
     show("No se pudo calcular el plan:\n" .. warnings_text(plan_warnings))
     return false
   end
+  local adjust, adjust_reason = Map.prepare_continue(plan, bar_t)
+  if not adjust then
+    show("No se puede continuar el mapa:\n" .. adjust_reason)
+    return false
+  end
+  plan.prev_adjust = adjust
 
   local function count(k) return snap.down[k] + snap.beat[k] end
   local lines = {
-    string.format("Continuar el mapa desde %.3f s (desvío del TAP1: %+.3f s)", bar_t, head.start - bar_t),
+    string.format("Continuar el mapa desde %.3f s (la grilla actual lo tenía en %.3f s: %+.0f ms)",
+      head.start, bar_t, (head.start - bar_t) * 1000),
     string.format("Snap: %d ajustados, %d interpolados, %d sin cambio (%d bloqueados, %d rechazados)",
       count("snapped"), count("interpolated"), count("kept"), snap.locked, snap.rejected),
     string.format("Tempo markers a insertar: %d (se reemplazan los existentes entre %.3f s y %.3f s)",
       #plan.markers, plan.first_pos, plan.last_pos),
     "Stems, count-in y tempo inicial no se tocan",
   }
+  if not adjust.skip then
+    lines[#lines + 1] = string.format(
+      "Se reajusta el tempo del marker previo (%.3f s, tramo de %.1f s): %.2f -> %.2f bpm (%+.2f %%)",
+      adjust.pos, adjust.span, adjust.old_bpm, adjust.new_bpm,
+      (adjust.new_bpm / adjust.old_bpm - 1) * 100)
+  end
   if clear_taps then
     lines[#lines + 1] = "Se borran los markers TAP y TAP1 al terminar"
   end
