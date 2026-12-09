@@ -137,7 +137,8 @@ Y `TempoTools_config.lua` (pre-roll por defecto, origen del tempo inicial (`init
 nombres de los tracks de click y count-in, parámetros del detector y del snap a
 transientes, tolerancia del ancla del modo continuar, umbral de aviso del
 downbeat fantasma y valores iniciales de la vista previa (beats internos, borrado
-de los taps y seguimiento de la reproducción); ver `features/tempo_tap.md`). 
+de los taps y seguimiento de la reproducción) y tope de distancia del repaso de
+taps (`tapfix_*`); ver `features/tempo_tap.md`). 
 Y `GainRide_config.lua` (ventana de análisis, umbrales de segmentación y de 
 clasificación en sibilantes y plosivos, y parámetros del apply: topes de ganancia, 
 rampas y offset por clase; vive dentro de `GainRide/`, el panel parte de estos 
@@ -202,7 +203,7 @@ C:\dev\Rea-Nik\
 ├── MidiEdit/ acciones de edición MIDI sobre la selección (alinear notas, mover CC al cursor, rasguido de acordes)
 ├── MidiGen/ generación de eventos MIDI nuevos: curvas de CC y pitch bend, glissando de teclado y pedal de sustain
 ├── RenderWorkflow/ generación de regiones + batch render
-├── TempoTools/ utilidades de tempo/compás y mapeo de tempo por taps (taps, plan de tempo, aplicación, snap a transientes y su vista previa ReaImGui; ver `features/tempo_tap.md`)
+├── TempoTools/ utilidades de tempo/compás y mapeo de tempo por taps (taps, plan de tempo, aplicación, snap a transientes y su vista previa ReaImGui, repaso de taps con atajos; ver `features/tempo_tap.md`)
 ├── ProjectFolder/ abrir carpetas del proyecto (raíz, Media, Render) desde el Action List y juntar en Media\Samples los archivos que usan los FX
 ├── ProjectPack/ zip con clave de las carpetas de proyecto: acción de lote de REAPER (`Nik_ProjectPack_*.lua`) y menú contextual de Windows (`.bat`, `.vbs` y `.reg`, que no siguen `Nik_<Dominio>_<Acción>`)
 ├── FxWindow/ posición y tamaño de la ventana flotante de un VSTi según config, para la captura de OBS
