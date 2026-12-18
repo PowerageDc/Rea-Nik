@@ -16,6 +16,7 @@ local BUTTON_W = 100
 
 local COLORS = {
   low = 0xFFB020FF,
+  ambiguous = 0xC060FFFF,
   outlier = 0xFF4040FF,
   rejected = 0xFF40FFFF,
   locked = 0x40E0FFFF,
@@ -46,6 +47,7 @@ local function draw_summary(ctx, S)
 
   local marks = {
     { "baja confianza", s.low, COLORS.low },
+    { "ambiguos", s.ambiguous, COLORS.ambiguous },
     { "dudosos", s.outlier, COLORS.outlier },
     { "rechazados", s.rejected, COLORS.rejected },
     { "bloqueados", s.locked, COLORS.locked },
@@ -144,6 +146,18 @@ local function poll_taps(S, st, handlers)
   end
 end
 
+local function copy_ambiguous(ctx, S)
+  local lines = { "fila; cmp.beat; tipo; ref; tocado; nuevo; desv_ms; ratio; alt_desv_ms; alt_ratio; dist_ms" }
+  for k, p in ipairs(S.res.points) do
+    if p.ambiguous then
+      lines[#lines + 1] = string.format("%d; %d.%d; %s; %s; %.3f; %.3f; %+.1f; x%.1f; %+.1f; x%.1f; %.1f",
+        k, p.bar, p.beat, p.kind, p.ref or "-", p.raw, p.pos, p.shift * 1000, p.ratio or 0,
+        (p.alt_pos - p.raw) * 1000, p.alt_ratio, math.abs(p.alt_pos - p.pos) * 1000)
+    end
+  end
+  reaper.ImGui_SetClipboardText(ctx, table.concat(lines, "\n"))
+end
+
 local function draw_refresh(ctx, S, st)
   if not st.can_reload then reaper.ImGui_BeginDisabled(ctx) end
   if ButtonStyle.button(ctx, "Releer taps", "neutral", 110) then st.reload_now = true end
@@ -153,6 +167,11 @@ local function draw_refresh(ctx, S, st)
   if none then reaper.ImGui_BeginDisabled(ctx) end
   if ButtonStyle.button(ctx, "Quitar bloqueos", "neutral", 130) then Preview.clear_locks(S) end
   if none then reaper.ImGui_EndDisabled(ctx) end
+  reaper.ImGui_SameLine(ctx)
+  local no_amb = S.summary.ambiguous == 0
+  if no_amb then reaper.ImGui_BeginDisabled(ctx) end
+  if ButtonStyle.button(ctx, "Copiar ambiguos", "neutral", 130) then copy_ambiguous(ctx, S) end
+  if no_amb then reaper.ImGui_EndDisabled(ctx) end
   reaper.ImGui_SameLine(ctx)
   reaper.ImGui_TextColored(ctx, COLORS.dim, string.format(
     "Escaneo inicial %.1f s | ultimo calculo %.0f ms", S.first_ms / 1000, S.last_ms))
@@ -165,7 +184,7 @@ end
 local COLUMNS = {
   { "", GUTTER_W }, { "#", 32 }, { "Cmp.Beat", 60 }, { "Tipo", 46 }, { "Tocado", 66 }, { "Nuevo", 66 },
   { "Desv. ms", 66 }, { "Estado", 84 }, { "Ref", 96 }, { "Ratio", 52 },
-  { "Marcas", 190 }, { "Sin snap", 64 },
+  { "Alt.", 100 }, { "Marcas", 190 }, { "Sin snap", 64 },
 }
 
 local function setup_columns(ctx)
@@ -185,6 +204,7 @@ local function mark_of(p)
   end
   if p.outlier then return "dudoso", COLORS.outlier end
   if p.low then return "baja confianza", COLORS.low end
+  if p.ambiguous then return "ambiguo", COLORS.ambiguous end
   return nil
 end
 
@@ -294,9 +314,19 @@ local function draw_row(ctx, S, st, k, p)
   end
 
   reaper.ImGui_TableSetColumnIndex(ctx, 10)
-  if mark then reaper.ImGui_TextColored(ctx, mark_col, mark) end
+  if p.ambiguous then
+    local label = string.format("%+.1f x%.1f##alt", (p.alt_pos - p.raw) * 1000, p.alt_ratio)
+    if reaper.ImGui_Selectable(ctx, label, false) then
+      st.selected = k
+      if st.mode == "stop" then st.clicked = k end
+      Preview.go_to_alt(S, k)
+    end
+  end
 
   reaper.ImGui_TableSetColumnIndex(ctx, 11)
+  if mark then reaper.ImGui_TextColored(ctx, mark_col, mark) end
+
+  reaper.ImGui_TableSetColumnIndex(ctx, 12)
   if p.inert then reaper.ImGui_BeginDisabled(ctx) end
   local changed = reaper.ImGui_Checkbox(ctx, "##lock", p.locked == true)
   if p.inert then reaper.ImGui_EndDisabled(ctx) end

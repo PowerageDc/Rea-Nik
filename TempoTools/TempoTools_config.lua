@@ -13,6 +13,7 @@ return {
   snap_window_min = 0.04,
   snap_window_max = 0.12,
   snap_high_ratio = 4.0,
+  snap_ambig_factor = 3.0,
   snap_unanchored = "interpolate",
   snap_interp_max = 3,
   snap_inner_beats = true,

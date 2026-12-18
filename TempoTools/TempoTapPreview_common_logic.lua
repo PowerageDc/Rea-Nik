@@ -93,6 +93,7 @@ local function summarize(S, res)
     down = { snapped = 0, interpolated = 0, kept = 0 },
     beat = { snapped = 0, interpolated = 0, kept = 0 },
     low = 0, outlier = 0, rejected = 0, locked = 0, to_beat = 0, inert = 0,
+    ambiguous = 0,
     median_shift = res.median_shift,
     irregularity_raw = res.irregularity_raw,
     irregularity_new = res.irregularity_new,
@@ -104,6 +105,7 @@ local function summarize(S, res)
       s[p.kind][p.status] = s[p.kind][p.status] + 1
     end
     if p.low then s.low = s.low + 1 end
+    if p.ambiguous then s.ambiguous = s.ambiguous + 1 end
     if p.outlier then s.outlier = s.outlier + 1 end
     if p.rejected then s.rejected = s.rejected + 1 end
     if p.locked and not p.inert then s.locked = s.locked + 1 end
@@ -272,6 +274,12 @@ end
 function M.go_to(S, k)
   local p = S.res.points[k]
   if p then reaper.SetEditCurPos(p.pos, true, false) end
+end
+
+-- Mueve el cursor de edicion al ataque alternativo del punto k.
+function M.go_to_alt(S, k)
+  local p = S.res.points[k]
+  if p and p.alt_pos then reaper.SetEditCurPos(p.alt_pos, true, false) end
 end
 
 -- Indice del ultimo punto cuya posicion resultante es <= t, con INDEX_EPS de

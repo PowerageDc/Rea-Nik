@@ -253,6 +253,20 @@ continúa el mapa existente en lugar de rehacerlo.
 - **Marcas:** baja confianza (ratio menor a `snap_high_ratio`) y dudoso (desvío
   mayor a `snap_outlier_k` veces la mediana de desvíos). Marcan, salvo un caso: un 
   punto de baja confianza y dudoso a la vez no se ancla (regla de rechazo, abajo).
+- **Ambiguo** (`snap_ambig_factor`, 3,0 por defecto): un punto anclado es ambiguo si el
+  ataque más fuerte entre los demás de su ventana tiene un `ratio` de al menos esa
+  cantidad de veces el del elegido. Solo cuentan los alternativos válidos como posición
+  (con `snap_min_gap` contra los vecinos) y de la referencia que ganó; los puntos
+  interpolados, sin cambio, bloqueados o rechazados no tienen ambigüedad. Solo marca: el
+  snap sigue tomando el ataque más cercano. Sale en `points[k].ambiguous`, `alt_pos` y
+  `alt_ratio`, sin lecturas de audio extra (reusa la caché de candidatos); sin la clave
+  en el config no se calcula.
+  - *Calibración (una canción):* con 0,7 salían 14 ambiguos por compás. En el hi-hat
+    solo de la intro (4 filas) el alternativo tenía de 15 a 49 veces el `ratio` del
+    elegido y era el mejor en las cuatro (el tap caía tarde en un hueco entre golpes). Con
+    batería completa el cociente quedaba entre 0,8 y 1,5 y el resultado se repartía (kick
+    más crash: 2 y 2; kick más hi-hat: 0 de 6). La distancia entre los dos ataques
+    (8 a 24 ms) no separaba los casos. Con 3,0 se marcan solo las cuatro del hi-hat.
 - **Regla de rechazo:** el "dudoso" depende de la mediana de desvíos de toda la
   corrida, así que se decide en dos pasadas. En la primera se calculan las marcas y
   los puntos de baja confianza y dudosos a la vez pasan a un conjunto de rechazados;
@@ -324,7 +338,7 @@ La corrida inicial del snap corre por pasos con la ventana abierta, que muestra 
 barra de progreso en lugar de la tabla.
 
 - **Resumen:** conteos de ajustados, interpolados, sin cambio y sin marker; baja
-  confianza, dudosos, rechazados y bloqueados (en gris los que están en cero);
+  confianza, ambiguos, dudosos, rechazados y bloqueados (en gris los que están en cero);
   mediana del desvío, irregularidad de intervalos antes y después, y compases que
   pasan a un marker por beat.
 - **Controles:** política de los puntos sin ataque (interpolar o dejar el tap),
@@ -337,6 +351,14 @@ barra de progreso en lugar de la tabla.
   desvío, estado, referencia, ratio, marca (bloqueado, rechazado con el ataque 
   descartado, dudoso, baja confianza, o "sin marker" en los beats ignorados) y la 
   casilla "Sin snap". Clic en una fila mueve el cursor de edición a la posición resultante.
+  La columna "Alt." (antes de las marcas) muestra, en los puntos ambiguos, el desvío del
+  ataque alternativo contra el tap y su ratio; un clic en esa celda lleva el cursor ahí
+  (`Preview.go_to_alt`) para comparar las dos posiciones. "Ambiguo" es la última marca
+  en la prioridad (bloqueado, rechazado, dudoso, baja confianza, ambiguo): con otra
+  marca, el alternativo se ve igual en "Alt.". "Copiar ambiguos" (junto a "Quitar
+  bloqueos") pone en el portapapeles una línea por punto ambiguo (fila, compás y beat,
+  tipo, referencia, tocado, nuevo, desvío, ratio, alternativo y distancia), para calibrar
+  el umbral con otras canciones.
 - **Sin snap:** deja el punto como se tocó y no se interpola. En un beat sin tap
   propio, de un compás por compás, vuelve al reparto uniforme. No está disponible
   para los beats ignorados.
@@ -408,13 +430,13 @@ barra de progreso en lugar de la tabla.
   podría caer en un tap nuevo (el botón "Quitar bloqueos" lo limpia).
 - Comparar con más canciones los estados del snap (ajustado, interpolado, sin cambio)
   tras el paso a la grilla de la envolvente: las posiciones pueden diferir ~1 ms.
-- **Marca de "ambiguo"** en la vista previa: el snap toma el ataque más cercano, no el
-  más fuerte, y con un hi-hat o un ghost note en la ventana puede elegir mal sin que
-  "dudoso" (que mide desvío contra la mediana) lo detecte. Un punto sería ambiguo si
-  `Onset.candidates` devuelve un segundo ataque de fuerza (`ratio`) comparable o mayor
-  al elegido (umbral en el config), con el segundo candidato visible en la fila (desvío
-  y ratio). Se corrige moviendo el tap con las acciones del repaso; un botón "usar este
-  ataque" queda como mejora posible.
+- **Calibrar la marca de ambiguo** con más canciones: hoy hay una sola (el hi-hat solo de
+  la intro daba alternativos de 15 a 49 veces el `ratio` del elegido, todos mejores; con
+  batería completa el resultado se repartía). Falta material con hi-hat fuerte y sin
+  batería (piano y voz, donde la referencia es `@instrumental` o `@all`). Si el patrón se
+  repite, evaluar que el snap elija solo el alternativo cuando es mucho más fuerte, y un
+  botón "usar este ataque" para el resto; hoy se corrige moviendo el tap con las acciones
+  del repaso.
 - **Filtro "solo marcados"** en la vista previa y atajo para saltar entre ellos: la
   ventana publica en el proyecto las posiciones marcadas (rechazado, dudoso, baja
   confianza, ambiguo) cada vez que recalcula, y una acción de REAPER, en la línea de

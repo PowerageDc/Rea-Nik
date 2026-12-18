@@ -99,6 +99,22 @@ local function candidates(ctx, r, pos, hw)
   return c
 end
 
+local function strongest_alternative(list, hit, prev, nxt, cfg)
+  local factor = cfg.snap_ambig_factor
+  if not factor then return nil end
+  local best
+  for _, c in ipairs(list) do
+    if c ~= hit
+        and (not prev or c.t > prev + cfg.snap_min_gap)
+        and (not nxt or c.t < nxt - cfg.snap_min_gap)
+        and (not best or c.ratio > best.ratio) then
+      best = c
+    end
+  end
+  if best and best.ratio >= factor * hit.ratio then return best end
+  return nil
+end
+
 local function snap_points(pts, kind, ctx)
   local cfg = ctx.cfg
   for k, pt in ipairs(pts) do
@@ -116,7 +132,8 @@ local function snap_points(pts, kind, ctx)
       local hw = clamp(cfg.snap_window_ratio * spacing, cfg.snap_window_min, cfg.snap_window_max)
       for _, r in ipairs(ctx.refs) do
         if #r.items > 0 then
-          local hit = candidates(ctx, r, pos, hw)[1]
+          local found = candidates(ctx, r, pos, hw)
+          local hit = found[1]
           if hit
               and (not prev or hit.t > prev + cfg.snap_min_gap)
               and (not nxt or hit.t < nxt - cfg.snap_min_gap) then
@@ -124,6 +141,9 @@ local function snap_points(pts, kind, ctx)
             pt.b.status = "snapped"
             pt.b.ref = r.token
             pt.b.ratio = hit.ratio
+            local alt = strongest_alternative(found, hit, prev, nxt, cfg)
+            pt.b.alt_pos = alt and alt.t
+            pt.b.alt_ratio = alt and alt.ratio
             break
           end
         end
@@ -237,6 +257,7 @@ local function run_once(measures, coll, cfg, extra)
       kind = pt.kind, raw = b.raw, pos = b.pos, shift = shift,
       status = b.status, ref = b.ref, ratio = b.ratio,
       locked = b.locked, rejected = b.skipped,
+      ambiguous = b.alt_pos ~= nil or nil, alt_pos = b.alt_pos, alt_ratio = b.alt_ratio,
       inert = pt.inner and inner ~= "all" or nil,
     }
     raws[k], news[k] = b.raw, b.pos
@@ -274,7 +295,11 @@ end
 -- tratándolo como un punto sin ataque.
 -- Devuelve { measures, points, median_shift, irregularity_raw, irregularity_new }.
 -- Cada punto: { kind, raw, pos, shift, status, ref, ratio, outlier, locked, rejected,
--- rejected_pos, rejected_ratio, inert } con status "snapped", "interpolated" o "kept".
+-- rejected_pos, rejected_ratio, inert, ambiguous, alt_pos, alt_ratio } con status
+-- "snapped", "interpolated" o "kept".
+-- ambiguous: punto anclado cuya ventana tiene otro ataque, valido como posicion, con
+-- ratio de al menos snap_ambig_factor veces el del elegido; alt_pos y alt_ratio son los
+-- del mas fuerte de esos. Sin snap_ambig_factor no se calcula.
 -- inert: beat interior que no se usa segun snap_inner_beats: no se ajusta y su
 -- compas queda con un solo marker. Con "off" incluye los beats tocados; con "tapped",
 -- solo los que no tienen tap propio.
