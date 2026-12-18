@@ -33,6 +33,8 @@ end
 
 local EXT_SECTION = "NikTempoTapLocks"
 local EXT_KEY = "keys"
+local MARKS_SECTION = "NikTempoTapMarks"
+local MARKS_KEY = "pos"
 
 -- Bloqueos guardados en el proyecto: claves de marker separadas por coma.
 local function load_locks()
@@ -87,13 +89,38 @@ local function annotate(S, res)
   end
 end
 
+-- Punto que pide revision en la primera pasada: tiene una marca de lectura y se
+-- puede corregir moviendo su tap. Los rechazados cuentan; no cuentan los
+-- bloqueados, los sin marker ni los puntos sin ataque que no tienen marca.
+function M.is_marked(p)
+  if p.inert or p.locked then return false end
+  return (p.rejected or p.outlier or p.low or p.ambiguous) and true or false
+end
+
+-- Publica en el proyecto la posicion tocada de cada punto marcado con tap propio,
+-- en orden y separadas por coma. Un beat sin tap propio no tiene marker que mover.
+function M.publish_marks(S)
+  if not S.res then return end
+  local list = {}
+  for _, p in ipairs(S.res.points) do
+    if M.is_marked(p) and p.origin == "tapped" then
+      list[#list + 1] = string.format("%.6f", p.raw)
+    end
+  end
+  reaper.SetProjExtState(0, MARKS_SECTION, MARKS_KEY, table.concat(list, ","))
+end
+
+function M.clear_marks()
+  reaper.SetProjExtState(0, MARKS_SECTION, MARKS_KEY, "")
+end
+
 local function summarize(S, res)
   local s = {
     total = #res.points,
     down = { snapped = 0, interpolated = 0, kept = 0 },
     beat = { snapped = 0, interpolated = 0, kept = 0 },
     low = 0, outlier = 0, rejected = 0, locked = 0, to_beat = 0, inert = 0,
-    ambiguous = 0,
+    ambiguous = 0, marked = 0,
     median_shift = res.median_shift,
     irregularity_raw = res.irregularity_raw,
     irregularity_new = res.irregularity_new,
@@ -106,6 +133,7 @@ local function summarize(S, res)
     end
     if p.low then s.low = s.low + 1 end
     if p.ambiguous then s.ambiguous = s.ambiguous + 1 end
+    if M.is_marked(p) then s.marked = s.marked + 1 end
     if p.outlier then s.outlier = s.outlier + 1 end
     if p.rejected then s.rejected = s.rejected + 1 end
     if p.locked and not p.inert then s.locked = s.locked + 1 end
@@ -132,6 +160,7 @@ function M.recompute(S)
   annotate(S, res)
   S.res = res
   S.summary = summarize(S, res)
+  M.publish_marks(S)
   S.last_ms = (reaper.time_precise() - t0) * 1000
 end
 
@@ -284,13 +313,17 @@ end
 
 -- Indice del ultimo punto cuya posicion resultante es <= t, con INDEX_EPS de
 -- tolerancia. nil si t esta antes del primero; pasado el ultimo, el ultimo.
--- Supone posiciones no decrecientes.
-function M.index_at(S, t)
+-- Supone posiciones no decrecientes. Con by_tap, la referencia de cada punto es la
+-- menor entre su posicion tocada y la resultante, para que un cursor sobre el tap o
+-- sobre la posicion resultante caiga en la misma fila.
+function M.index_at(S, t, by_tap)
   local pts = S.res.points
   local lo, hi, found = 1, #pts, nil
   while lo <= hi do
     local mid = (lo + hi) // 2
-    if pts[mid].pos <= t + INDEX_EPS then
+    local p = pts[mid]
+    local at = by_tap and math.min(p.raw, p.pos) or p.pos
+    if at <= t + INDEX_EPS then
       found = mid
       lo = mid + 1
     else

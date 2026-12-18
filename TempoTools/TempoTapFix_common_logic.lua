@@ -4,9 +4,9 @@ local Base = dofile(script_dir .. "TempoTools_common_logic.lua")
 
 local M = {}
 
-local EXT_SECTION = "NikTempoTapFix"
-local EXT_LAST = "last_id"
 local EPS = 0.001
+local MARKS_SECTION = "NikTempoTapMarks"
+local MARKS_KEY = "pos"
 local TITLE = "Tap al cursor"
 
 local function clamp(v, lo, hi)
@@ -47,16 +47,6 @@ local function nearest(taps, pos)
   return best, second
 end
 
--- El último tap visitado se recuerda para que, tras alejar el cursor con los
--- atajos de transiente, "siguiente" avance desde ese tap y no vuelva a caer en él.
-local function last_id()
-  return tonumber(reaper.GetExtState(EXT_SECTION, EXT_LAST))
-end
-
-local function remember(id)
-  reaper.SetExtState(EXT_SECTION, EXT_LAST, tostring(id), false)
-end
-
 -- Ventana proporcional al intervalo con los taps vecinos, acotada por el config.
 local function window_at(taps, k)
   local pos = taps[k].pos
@@ -66,39 +56,58 @@ local function window_at(taps, k)
   return clamp(cfg.tapfix_window_ratio * spacing, cfg.tapfix_window_min, cfg.tapfix_window_max)
 end
 
--- Lleva el cursor al tap siguiente (dir = 1) o previo (dir = -1).
-function M.go(dir)
-  local taps = list_taps()
-  if #taps == 0 then return end
-  local cur = reaper.GetCursorPosition()
-  local near = nearest(taps, cur)
-  local target
-
-  if taps[near.k].id == last_id() then
-    target = near.k + dir
-  elseif dir > 0 then
-    for k, t in ipairs(taps) do
-      if t.pos > cur + EPS then
-        target = k
-        break
-      end
+-- Primera posición de la lista ordenada estrictamente después (dir = 1) o antes
+-- (dir = -1) de cur.
+local function step_from(list, cur, dir)
+  if dir > 0 then
+    for _, p in ipairs(list) do
+      if p > cur + EPS then return p end
     end
   else
-    for k = #taps, 1, -1 do
-      if taps[k].pos < cur - EPS then
-        target = k
-        break
-      end
+    for k = #list, 1, -1 do
+      if list[k] < cur - EPS then return list[k] end
     end
   end
+  return nil
+end
 
-  local t = taps[target or 0]
-  if not t then
-    reaper.Help_Set(dir > 0 and "No hay más taps adelante" or "No hay más taps atrás", false)
+-- Lleva el cursor al tap siguiente (dir = 1) o previo (dir = -1) respecto de su posición.
+function M.go(dir)
+  local positions = {}
+  for k, t in ipairs(list_taps()) do positions[k] = t.pos end
+  local target = step_from(positions, reaper.GetCursorPosition(), dir)
+  if not target then
+    warn(dir > 0 and "No hay más taps adelante." or "No hay más taps atrás.")
     return
   end
-  remember(t.id)
-  reaper.SetEditCurPos2(0, t.pos, true, false)
+  reaper.SetEditCurPos2(0, target, true, false)
+end
+
+-- Posiciones de los taps marcados que publica la vista previa del snap.
+local function list_marks()
+  local _, text = reaper.GetProjExtState(0, MARKS_SECTION, MARKS_KEY)
+  local list = {}
+  for v in (text or ""):gmatch("[^,]+") do
+    local n = tonumber(v)
+    if n then list[#list + 1] = n end
+  end
+  table.sort(list)
+  return list
+end
+
+-- Lleva el cursor al tap marcado siguiente (dir = 1) o previo (dir = -1) respecto de su posición.
+function M.go_mark(dir)
+  local marks = list_marks()
+  if #marks == 0 then
+    warn("No hay taps marcados: abrí la vista previa del snap.")
+    return
+  end
+  local target = step_from(marks, reaper.GetCursorPosition(), dir)
+  if not target then
+    warn(dir > 0 and "No hay más taps marcados adelante." or "No hay más taps marcados atrás.")
+    return
+  end
+  reaper.SetEditCurPos2(0, target, true, false)
 end
 
 -- Mueve al cursor de edición el tap más cercano, conservando nombre y color.
@@ -113,7 +122,6 @@ function M.to_cursor()
   local best, second = nearest(taps, cur)
   local t = taps[best.k]
   if best.d < EPS then
-    remember(t.id)
     return
   end
 
@@ -140,7 +148,6 @@ function M.to_cursor()
   reaper.Undo_BeginBlock2(0)
   reaper.SetProjectMarker3(0, t.id, false, cur, 0, t.name, t.color)
   reaper.Undo_EndBlock2(0, "Tempo tap: mover tap al cursor", -1)
-  remember(t.id)
   reaper.UpdateArrange()
 end
 

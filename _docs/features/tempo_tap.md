@@ -56,7 +56,8 @@ Acciones sin UI para corregir los taps con el cursor detenido antes de correr
 `Apply`. Se asignan a teclas y se combinan con las acciones nativas 40375 y 40376
 (cursor al transiente siguiente o previo en los items). Ciclo por tap:
 
-1. `TapGoNext` o `TapGoPrev` llevan el cursor al tap.
+1. `TapGoNext` o `TapGoPrev` llevan el cursor al tap (`MarkGoNext` o `MarkGoPrev`, solo
+   a los marcados de la vista previa).
 2. 40375 o 40376 recorren los transientes del item seleccionado hasta dar con el
    ataque correcto.
 3. Si el track de batería no sirve (sin pico definido, corrido o inexistente),
@@ -65,7 +66,8 @@ Acciones sin UI para corregir los taps con el cursor detenido antes de correr
 
 | Acción | Comportamiento |
 |---|---|
-| `Nik_TempoTools_TapGoNext/TapGoPrev` | Saltan solo entre `TAP` y `TAP1`, sin pasar por los markers de sección. Recuerdan el último tap visitado (ExtState `NikTempoTapFix`, clave `last_id`, no persistente) para avanzar desde él aunque el cursor se haya alejado con los transientes |
+| `Nik_TempoTools_TapGoNext/TapGoPrev` | Saltan solo entre `TAP` y `TAP1`, sin pasar por los markers de sección. Navegan solo por la posición del cursor: el siguiente es el primer tap a más de 1 ms después y el previo, el último a más de 1 ms antes. Con el cursor a unos ms del tap, tras auditar el transiente, el tap vuelve a ser el destino |
+| `Nik_TempoTools_MarkGoNext/MarkGoPrev` | Como `TapGo`, pero solo entre los taps marcados que publica la vista previa del snap (ver §7). Sin la ventana abierta, sin marcados o al pasar el último o el primero avisan con un cuadro de mensaje |
 | `Nik_TempoTools_TapToCursor` | Mueve al cursor de edición el tap más cercano, con nombre y color intactos, en un bloque de deshacer. No mueve y avisa si el tap está más lejos que el tope, si hay un segundo tap a menos de `tapfix_ambiguity` veces la distancia del primero, o si el cursor dejaría el tap a menos de `snap_min_gap` de un vecino |
 | `Nik_TempoTools_StemNext/StemPrev` | Recorren los hijos del Stem Bus con items (los folders padre sin items se saltan), con vuelta en los extremos; el instrumental, que está fuera del bus, no entra. Parten del track del primer item seleccionado o, si no hay, del primer track seleccionado. Dejan seleccionados solo ese track y su item: el que cubre el cursor o, si ninguno, el de borde más cercano. Traen el track a la vista (acción 40913) y no abren bloque de deshacer |
 
@@ -87,18 +89,18 @@ Acciones sin UI para corregir los taps con el cursor detenido antes de correr
 | `TempoTools/TempoTapMap_common_logic.lua` | `prepare_continue` (reajuste del marker previo en modo continuar), `apply` y `verify` del mapa de tempo |
 | `TempoTools/TempoTapOnset_common_logic.lua` | detector de ataques: `candidates`, `resolve` y `prefetch` (decodifica un trozo de audio en el cache) |
 | `TempoTools/TempoTapSnap_common_logic.lua` | `run`: snap en memoria, con regla de rechazo, puntos bloqueados, caché de detección y de envolvente (`opts.env`) y los ganchos `opts.fetch` y `opts.progress` del escaneo por pasos |
-| `TempoTools/TempoTapPreview_common_logic.lua` | modelo de la vista previa, sin ImGui: `new`, `step`, `recompute`, `refresh`, `toggle_lock`, `clear_locks`, `forget_locks`, `set_policy`, `set_interp_max`, `set_inner_beats`, `go_to`, `index_at`, `measures` |
+| `TempoTools/TempoTapPreview_common_logic.lua` | modelo de la vista previa, sin ImGui: `new`, `step`, `recompute`, `refresh`, `toggle_lock`, `clear_locks`, `forget_locks`, `set_policy`, `set_interp_max`, `set_inner_beats`, `go_to`, `go_to_alt`, `index_at`, `is_marked`, `publish_marks`, `clear_marks`, `measures` |
 | `TempoTools/TempoTapPreviewUi_common_logic.lua` | ventana ReaImGui de la vista previa: `run`, con la barra de progreso del escaneo y el refresco automático |
 | `TempoTools/Nik_TempoTools_Apply.lua` | acción principal: snap, vista previa, plan, aplicación y modo continuar |
 | `TempoTools/TempoTapGhost_common_logic.lua` | `ghost`: posición del downbeat de un compás que empieza en silencio, a partir de los downbeats a tempo que siguen a la pausa; `parse_timesig`, `following_downbeats` y `previous_pos` |
 | `TempoTools/Nik_TempoTools_GhostBar.lua` | acción sin UI: con el cursor en la pausa, crea el `TAP1 N/D` del fantasma |
-| `TempoTools/TempoTapFix_common_logic.lua` | repaso de taps: `go` (cursor al tap siguiente o previo) y `to_cursor` (mueve el tap más cercano al cursor, con tope y aviso de ambigüedad) |
-| `TempoTools/Nik_TempoTools_TapGoNext.lua`, `Nik_TempoTools_TapGoPrev.lua`, `Nik_TempoTools_TapToCursor.lua` | acciones del repaso de taps, asignables a teclas |
+| `TempoTools/TempoTapFix_common_logic.lua` | repaso de taps: `go` (cursor al tap siguiente o previo), `go_mark` (al marcado siguiente o previo) y `to_cursor` (mueve el tap más cercano al cursor, con tope y aviso de ambigüedad) |
+| `TempoTools/Nik_TempoTools_TapGoNext.lua`, `Nik_TempoTools_TapGoPrev.lua`, `Nik_TempoTools_MarkGoNext.lua`, `Nik_TempoTools_MarkGoPrev.lua`, `Nik_TempoTools_TapToCursor.lua` | acciones del repaso de taps, asignables a teclas |
 | `TempoTools/TempoTapStemStep_common_logic.lua` | `step`: selecciona el item del stem siguiente o previo del Stem Bus, según el cursor |
 | `TempoTools/Nik_TempoTools_StemNext.lua`, `Nik_TempoTools_StemPrev.lua` | acciones del selector de stems, asignables a teclas |
 | `TempoTools/TempoTools_config.lua` | config en código |
 | `_Shared/ImGuiButtonStyle_common_logic.lua`, `_Shared/ImGuiEditorFocus_common_logic.lua` | botones de la ventana y foco de vuelta a REAPER |
-| `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview, ScanCost, ScanEnv, Coroutine); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor; `ProbeScanCost` mide por etapas el costo de leer una ventana de audio en cinco posiciones, `ProbeScanEnv` imprime stems, referencias y un `Snap.run` completo, y `ProbeCoroutine` compara el detector directo contra el detector dentro de una corrutina |
+| `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview, ScanCost, ScanEnv, Coroutine, Marks); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor; `ProbeScanCost` mide por etapas el costo de leer una ventana de audio en cinco posiciones, `ProbeScanEnv` imprime stems, referencias y un `Snap.run` completo, y `ProbeCoroutine` compara el detector directo contra el detector dentro de una corrutina, y `ProbeMarks` imprime la lista de taps marcados que publica la vista previa |
 
 ## 4. Plan de tempo
 
@@ -362,6 +364,23 @@ barra de progreso en lugar de la tabla.
 - **Sin snap:** deja el punto como se tocó y no se interpola. En un beat sin tap
   propio, de un compás por compás, vuelve al reparto uniforme. No está disponible
   para los beats ignorados.
+- **Solo marcados:** la casilla "Solo marcados (N)", siempre apagada al abrir, deja en la
+  tabla los puntos que `Preview.is_marked` da por marcados: rechazados, dudosos, de baja
+  confianza o ambiguos. No cuentan los bloqueados, los sin marker (`inert`) ni los puntos
+  sin ataque (sin cambio o interpolados) que no tengan otra marca: se revisan en la
+  segunda pasada, y no hay ataque al que llevar el tap. Con el filtro activo, la fila
+  actual del seguimiento es el último punto marcado anterior o igual a la posición.
+- **Lista de marcados:** en cada recálculo y al abrir la ventana, la vista previa publica
+  en el proyecto (`ProjExtState`, sección `NikTempoTapMarks`, clave `pos`) la posición
+  tocada de cada marcado con tap propio, en orden y separadas por coma. Los `beat*` están
+  en la tabla pero no en la lista, porque no hay marker que mover. Se vacía al aplicar,
+  cancelar o cerrar con la X. `MarkGoNext` y `MarkGoPrev` recorren esa lista desde el
+  cursor; el refresco la actualiza al mover un tap con `TapToCursor`.
+- **Fila actual con el transporte detenido:** se compara contra la menor entre la
+  posición tocada y la resultante, para que el cursor sobre el tap (tras `TapGo` o
+  `MarkGo`) y sobre la posición resultante (clic en la fila) caigan en la misma fila;
+  reproduciendo o en pausa se sigue comparando contra `pos`. Un clic en una fila o en
+  "Alt." fija esa fila mientras el cursor siga donde lo dejó el clic.
 - **Borrar los taps al aplicar:** casilla con estado inicial `clear_taps_after`.
 - **Foco:** al soltar un control y al sacar el mouse de la ventana, el foco vuelve a
   la ventana principal (`ImGuiEditorFocus_common_logic.lua`), para usar los atajos de
@@ -437,13 +456,12 @@ barra de progreso en lugar de la tabla.
   repite, evaluar que el snap elija solo el alternativo cuando es mucho más fuerte, y un
   botón "usar este ataque" para el resto; hoy se corrige moviendo el tap con las acciones
   del repaso.
-- **Filtro "solo marcados"** en la vista previa y atajo para saltar entre ellos: la
-  ventana publica en el proyecto las posiciones marcadas (rechazado, dudoso, baja
-  confianza, ambiguo) cada vez que recalcula, y una acción de REAPER, en la línea de
-  `TapGoNext`, lleva el cursor a la siguiente, porque con el foco en el arrange los
-  atajos son acciones de REAPER y no de la ventana. Salta al tap original, para usar
-  `TapToCursor` ahí. A decidir: si los puntos sin ataque (sin cambio o interpolados)
-  cuentan como marcados y qué pasa con los beats sin tap propio.
+- Fila actual de la vista previa con el transporte detenido, después de reproducir: en
+  los puntos 17 y 21 de la canción de prueba (con "Alt." antes del tap) vuelve a ser la
+  fila anterior, y la fijación por clic se pierde al mover el cursor. Pulir la regla.
+- Los puntos sin ataque aislados entre dos anclas (sin cambio o interpolados) quedan
+  fuera del filtro de marcados: un tap tan corrido que su ataque cae fuera de la ventana
+  solo se ve en la segunda pasada. Evaluar un grupo propio si aparece con el uso.
 - **Lista de revisión** para la segunda pasada (escuchar el mapa aplicado y arrastrar con
   Ctrl+Alt los markers de tempo imprecisos): se arma al aplicar, con las posiciones
   finales del plan, y se guarda en el proyecto (`ProjExtState`, no como markers, porque
@@ -452,7 +470,6 @@ barra de progreso en lugar de la tabla.
   que habría que arrastrar. Se navega con acciones `ReviewNext` y `ReviewPrev` y,
   opcionalmente, un panel ReaImGui con el motivo, clic para ir ahí y casilla "revisado".
   A decidir: si aplica también al modo continuar.
-- Orden sugerido para los tres: ambiguo, filtro con atajo y lista de revisión.
 - Anticipaciones sistemáticas (acordes que entran antes del downbeat): offset
   constante por tramo, o snap desactivado en ese tramo.
 - Variante de una sola tecla con anclas (taps de beat y downbeat solo como ancla):

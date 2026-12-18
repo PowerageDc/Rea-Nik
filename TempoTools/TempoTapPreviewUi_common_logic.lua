@@ -28,6 +28,7 @@ local COLORS = {
 local STRIPE_W = 4
 local GUTTER_W = STRIPE_W + 6
 local POLL_INTERVAL = 0.25
+local PIN_EPS = 0.0005
 
 local INNER_MODES = {
   { "all", "Todos (tocados o segun los ataques)" },
@@ -115,6 +116,14 @@ local function draw_controls(ctx, S, st)
     reaper.ImGui_SameLine(ctx)
     reaper.ImGui_TextColored(ctx, COLORS.dim, "scroll manual: el seguimiento espera")
   end
+
+  local only_changed, only = reaper.ImGui_Checkbox(ctx,
+    string.format("Solo marcados (%d)###only_marked", S.summary.marked), st.only_marked)
+  if only_changed then
+    st.only_marked = only
+    st.last_cur = nil
+    st.scroll_prev = nil
+  end
 end
 
 local function reload(S, st, handlers)
@@ -122,6 +131,7 @@ local function reload(S, st, handlers)
   Preview.refresh(S, measures, bar_offset, reason)
   st.sig = handlers.signature()
   st.pending_sig, st.pending_since = nil, nil
+  st.pin = nil
   if st.selected and st.selected > #S.res.points then st.selected = nil end
 end
 
@@ -226,7 +236,18 @@ local function read_transport(S, st)
     st.suspend_until = 0
     st.last_cur = nil
   end
-  st.cur = Preview.index_at(S, t)
+  st.cur = Preview.index_at(S, t, st.mode == "stop")
+  if st.mode == "stop" and st.pin and math.abs(t - st.pin.pos) < PIN_EPS then
+    st.cur = st.pin.k
+  else
+    st.pin = nil
+  end
+  if st.only_marked then
+    local pts = S.res.points
+    while st.cur and not Preview.is_marked(pts[st.cur]) do
+      st.cur = st.cur > 1 and st.cur - 1 or nil
+    end
+  end
 end
 
 -- Marca de la fila actual sobre el rect del ultimo item (el Selectable de la
@@ -289,6 +310,7 @@ local function draw_row(ctx, S, st, k, p)
     st.selected = k
     if st.mode == "stop" then st.clicked = k end
     Preview.go_to(S, k)
+    if st.mode == "stop" then st.pin = { k = k, pos = reaper.GetCursorPosition() } end
   end
   if st.cur == k then
     draw_follow_mark(ctx, st)
@@ -320,6 +342,7 @@ local function draw_row(ctx, S, st, k, p)
       st.selected = k
       if st.mode == "stop" then st.clicked = k end
       Preview.go_to_alt(S, k)
+      if st.mode == "stop" then st.pin = { k = k, pos = reaper.GetCursorPosition() } end
     end
   end
 
@@ -363,10 +386,15 @@ local function draw_table(ctx, S, st)
   st.self_scrolled = false
 
   st.scroll_wanted = want_scroll(st)
+  if st.only_marked and S.summary.marked == 0 then
+    reaper.ImGui_TextColored(ctx, COLORS.dim, "Sin puntos marcados.")
+  end
   if reaper.ImGui_BeginTable(ctx, "pts_rows", n, flags) then
     setup_columns(ctx)
     for k, p in ipairs(S.res.points) do
-      if draw_row(ctx, S, st, k, p) then lock_k = k end
+      if not st.only_marked or Preview.is_marked(p) then
+        if draw_row(ctx, S, st, k, p) then lock_k = k end
+      end
     end
     reaper.ImGui_EndTable(ctx)
   end
@@ -466,15 +494,20 @@ function M.run(S, handlers)
     auto = can_reload and cfg.refresh_auto and true or false,
     debounce = cfg.refresh_debounce or 0.3,
     next_poll = 0,
+    only_marked = false,
     sig = can_reload and handlers.signature() or nil,
   }
+
+  Preview.publish_marks(S)
 
   local function loop()
     Preview.step(S)
     local action = frame(ctx, S, st, handlers)
     if action == "apply" then
+      Preview.clear_marks()
       handlers.on_apply(Preview.measures(S))
     elseif action == "cancel" then
+      Preview.clear_marks()
       handlers.on_cancel()
     else
       reaper.defer(loop)
