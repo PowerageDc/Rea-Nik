@@ -24,12 +24,18 @@ Plan.build   → tempo inicial, pre-roll, desplazamiento y tempo markers
         │
         ▼
 Apply        → mueve stems y taps, ajusta el click, mapa de tempo, verificación
+        │
+        ▼
+Revisión     → lista de puntos sin respaldo de un ataque, para la segunda pasada
 ```
 
 `Nik_TempoTools_Apply.lua` abre la vista previa, que corre el snap por pasos; al 
 aplicar, `Plan.build` recibe los compases resultantes y siguen el diálogo de pre-roll
 y la confirmación. Cancelar cualquiera de los dos reabre la vista previa con el 
 mismo estado; cancelar o cerrar la ventana termina el script sin tocar el proyecto.
+
+Al aplicar con éxito, `Apply` arma además la lista de revisión (§7) con los puntos que
+quedaron sin el respaldo de un ataque, para la segunda pasada.
 
 ## 2. Taps
 
@@ -94,13 +100,16 @@ Acciones sin UI para corregir los taps con el cursor detenido antes de correr
 | `TempoTools/Nik_TempoTools_Apply.lua` | acción principal: snap, vista previa, plan, aplicación y modo continuar |
 | `TempoTools/TempoTapGhost_common_logic.lua` | `ghost`: posición del downbeat de un compás que empieza en silencio, a partir de los downbeats a tempo que siguen a la pausa; `parse_timesig`, `following_downbeats` y `previous_pos` |
 | `TempoTools/Nik_TempoTools_GhostBar.lua` | acción sin UI: con el cursor en la pausa, crea el `TAP1 N/D` del fantasma |
-| `TempoTools/TempoTapFix_common_logic.lua` | repaso de taps: `go` (cursor al tap siguiente o previo), `go_mark` (al marcado siguiente o previo) y `to_cursor` (mueve el tap más cercano al cursor, con tope y aviso de ambigüedad) |
+| `TempoTools/TempoTapFix_common_logic.lua` | repaso de taps: `go` (cursor al tap siguiente o previo), `go_list` (navegación por posición sobre una lista ordenada, que también usa la lista de revisión), `go_mark` (al marcado siguiente o previo) y `to_cursor` (mueve el tap más cercano al cursor, con tope y aviso de ambigüedad) |
 | `TempoTools/Nik_TempoTools_TapGoNext.lua`, `Nik_TempoTools_TapGoPrev.lua`, `Nik_TempoTools_MarkGoNext.lua`, `Nik_TempoTools_MarkGoPrev.lua`, `Nik_TempoTools_TapToCursor.lua` | acciones del repaso de taps, asignables a teclas |
 | `TempoTools/TempoTapStemStep_common_logic.lua` | `step`: selecciona el item del stem siguiente o previo del Stem Bus, según el cursor |
 | `TempoTools/Nik_TempoTools_StemNext.lua`, `Nik_TempoTools_StemPrev.lua` | acciones del selector de stems, asignables a teclas |
+| `TempoTools/TempoTapReview_common_logic.lua` | lista de revisión: `arm` (la arma al aplicar), `entries` (con `valid`, `now` y la detección de arrastres), `set_reviewed`, `go`, `clear` y `clear_confirm` |
+| `TempoTools/TempoTapReviewUi_common_logic.lua` | ventana ReaImGui de la lista de revisión: `run` |
+| `TempoTools/Nik_TempoTools_ReviewNext.lua`, `Nik_TempoTools_ReviewPrev.lua`, `Nik_TempoTools_ReviewClear.lua`, `Nik_TempoTools_ReviewPanel.lua` | acciones de la lista de revisión, asignables a teclas |
 | `TempoTools/TempoTools_config.lua` | config en código |
 | `_Shared/ImGuiButtonStyle_common_logic.lua`, `_Shared/ImGuiEditorFocus_common_logic.lua` | botones de la ventana y foco de vuelta a REAPER |
-| `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview, ScanCost, ScanEnv, Coroutine, Marks); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor; `ProbeScanCost` mide por etapas el costo de leer una ventana de audio en cinco posiciones, `ProbeScanEnv` imprime stems, referencias y un `Snap.run` completo, y `ProbeCoroutine` compara el detector directo contra el detector dentro de una corrutina, y `ProbeMarks` imprime la lista de taps marcados que publica la vista previa |
+| `Tests-Debug/Nik_TempoTools_Probe*.lua` | sondas de solo lectura (Read, Plan, Items, Map, SigBpm, Onset, Snap, Preview, ScanCost, ScanEnv, Coroutine, Marks, ReviewKey, Review); `ProbePreviewUi` abre la ventana sin aplicar y solo mueve el cursor; `ProbeScanCost` mide por etapas el costo de leer una ventana de audio en cinco posiciones, `ProbeScanEnv` imprime stems, referencias y un `Snap.run` completo, `ProbeCoroutine` compara el detector directo contra el detector dentro de una corrutina, `ProbeMarks` imprime la lista de taps marcados que publica la vista previa, `ProbeReviewKey` compara el QN, el compás y el beat de los markers de tempo antes y después de un arrastre (dos corridas) y `ProbeReview` imprime la lista de revisión con su validez y su estado |
 
 ## 4. Plan de tempo
 
@@ -427,6 +436,59 @@ barra de progreso en lugar de la tabla.
   duración del último cálculo.
 - La casilla "Borrar los taps al aplicar" no se guarda en el proyecto.
 
+### Lista de revisión
+
+Para la segunda pasada: escuchar el click del mapa aplicado contra la música y arrastrar
+con Ctrl+Alt los markers de tempo imprecisos. Es distinta de la lista de marcados, que es
+de la primera pasada y se vacía al cerrar la ventana.
+
+- **Qué entra:** puntos con tap propio (no `beat*`, no `inert`, no bloqueados) que
+  terminaron interpolados (`i`), sin cambio (`k`, sin ataque) o de baja confianza (`l`, con
+  su ratio), y solo si el plan tiene un marker de tempo en su posición (`pos` más
+  `plan.delta`): quedan fuera los beats interiores de compases por compás y los compases
+  que el plan omite. Los rechazados entran por el camino de sin cambio o interpolado. No
+  entran los ambiguos ni los dudosos con ataque, porque tienen uno que los respalda, ni
+  los bloqueados, que se verificaron a mano.
+- **Armado:** `Review.arm`, que `Apply` llama justo después de `Map.apply`, en la corrida
+  completa y en el modo continuar, y que informa el conteo en la consola. La corrida
+  completa reemplaza toda la lista; el modo continuar reemplaza las entradas cuyo QN cae en
+  el tramo reescrito y conserva las demás con su estado.
+- **Identificación:** por la posición musical (QN) del marker, no por su tiempo ni su
+  índice. Medido con `ProbeReviewKey` en un mapa de 23 markers: el QN, el compás y el beat
+  no cambian ni con Ctrl+Alt (cambia el tiempo del marker arrastrado y el bpm del previo)
+  ni con el arrastre simple (se desplazan en tiempo todos los posteriores). Por eso la
+  navegación va al tiempo actual del marker aunque se lo haya arrastrado.
+- **Guardado:** `ProjExtState`, sección `NikTempoTapReview`, clave `list`: entradas
+  separadas por `|`, cada una `qn;código;ratio;tiempo;tiempo del marker siguiente;revisado`
+  (los dos últimos pueden faltar en listas armadas antes). No son markers, porque el
+  control remoto web los lista. Persiste con el proyecto y se vacía con `ReviewClear` o con
+  una corrida que no continúa.
+- **Validez:** Ctrl+Z no restaura el `ProjExtState`, así que tras deshacer un `Apply` la
+  lista queda apuntando a markers que ya no existen. `Review.entries` marca cada entrada
+  `valid` si hay hoy un marker de tempo en su QN (`QN_MATCH`) y no borra las inválidas:
+  rehacer las recupera. Sin ninguna válida, `ReviewNext` y `ReviewPrev` avisan que la lista
+  no corresponde al mapa actual.
+- **Revisado:** una entrada pendiente y válida pasa a revisada si su marker cambió de tiempo
+  (más de `DRAG_EPS`) y el siguiente no (menos de `STILL_EPS`), que es la firma del
+  Ctrl+Alt; con el arrastre simple se mueven los dos y no se marca. Se guarda al
+  detectarse y no se deshace con Ctrl+Z, porque es una decisión sobre el punto y no sobre
+  el mapa. No lo detecta en el último marker (no tiene siguiente), en listas armadas antes
+  de esta versión ni en un punto cuyo siguiente ya se había movido por un arrastre simple;
+  en esos casos queda la casilla del panel.
+- **Acciones:** `ReviewNext` y `ReviewPrev` van al marker pendiente siguiente o previo
+  según la posición del cursor (sin memoria del último visitado) y avisan con un cuadro
+  si no hay lista, si no corresponde al mapa o si no quedan pendientes. `ReviewClear` la
+  borra tras confirmar.
+- **Panel** (`ReviewPanel`, `TempoTapReviewUi_common_logic.lua`): tabla con número,
+  compás.beat (`format_timestr_pos`), motivo, tiempo actual, desplazamiento desde el armado
+  y casilla "Revisado". El encabezado muestra pendientes, revisados y sin marker, y "Solo
+  pendientes" (encendido al abrir) oculta los revisados. Un clic en una fila lleva el
+  cursor al marker sin buscar la reproducción. La fila actual es el último marker válido
+  y visible anterior o igual a la posición (la reproducción si suena o está en pausa; si no,
+  el cursor de edición), con franja verde y autoscroll hasta `BAND` del borde superior
+  cuando cambia. La tabla se refresca cada 0,25 s, el foco vuelve a REAPER como en la vista
+  previa y "Limpiar lista" confirma al terminar el frame.
+
 ## 8. Pendientes
 
 - Que el fantasma de `Nik_TempoTools_GhostBar.lua` nazca bloqueado: hoy hay que
@@ -462,14 +524,10 @@ barra de progreso en lugar de la tabla.
 - Los puntos sin ataque aislados entre dos anclas (sin cambio o interpolados) quedan
   fuera del filtro de marcados: un tap tan corrido que su ataque cae fuera de la ventana
   solo se ve en la segunda pasada. Evaluar un grupo propio si aparece con el uso.
-- **Lista de revisión** para la segunda pasada (escuchar el mapa aplicado y arrastrar con
-  Ctrl+Alt los markers de tempo imprecisos): se arma al aplicar, con las posiciones
-  finales del plan, y se guarda en el proyecto (`ProjExtState`, no como markers, porque
-  el control remoto web lista los markers). Incluye los puntos sin respaldo de un ataque
-  (interpolados, sin ataque y de baja confianza), cada uno apuntando al marker de tempo
-  que habría que arrastrar. Se navega con acciones `ReviewNext` y `ReviewPrev` y,
-  opcionalmente, un panel ReaImGui con el motivo, clic para ir ahí y casilla "revisado".
-  A decidir: si aplica también al modo continuar.
+- Lista de revisión: evaluar si deben entrar también los beats sin tap propio (`beat*`) y
+  los puntos con ataque ambiguo o dudoso (hoy quedan fuera para no inflarla en canciones
+  con pocos ataques), y si la detección de arrastre debe cubrir el último marker, que no
+  tiene siguiente.
 - Anticipaciones sistemáticas (acordes que entran antes del downbeat): offset
   constante por tramo, o snap desactivado en ese tramo.
 - Variante de una sola tecla con anclas (taps de beat y downbeat solo como ancla):

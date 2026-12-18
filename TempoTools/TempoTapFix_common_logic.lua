@@ -13,8 +13,8 @@ local function clamp(v, lo, hi)
   return math.max(lo, math.min(hi, v))
 end
 
-local function warn(text)
-  reaper.ShowMessageBox(text, TITLE, 0)
+local function warn(text, title)
+  reaper.ShowMessageBox(text, title or TITLE, 0)
 end
 
 local function list_taps()
@@ -95,19 +95,29 @@ local function list_marks()
   return list
 end
 
--- Lleva el cursor al tap marcado siguiente (dir = 1) o previo (dir = -1) respecto de su posición.
-function M.go_mark(dir)
-  local marks = list_marks()
-  if #marks == 0 then
-    warn("No hay taps marcados: abrí la vista previa del snap.")
+-- Lleva el cursor a la posición siguiente (dir = 1) o previa (dir = -1) de una lista
+-- ordenada, respecto de su posición. texts: { empty, ahead, behind, title } con los
+-- avisos de cada caso.
+function M.go_list(list, dir, texts)
+  if #list == 0 then
+    warn(texts.empty, texts.title)
     return
   end
-  local target = step_from(marks, reaper.GetCursorPosition(), dir)
+  local target = step_from(list, reaper.GetCursorPosition(), dir)
   if not target then
-    warn(dir > 0 and "No hay más taps marcados adelante." or "No hay más taps marcados atrás.")
+    warn(dir > 0 and texts.ahead or texts.behind, texts.title)
     return
   end
   reaper.SetEditCurPos2(0, target, true, false)
+end
+
+-- Lleva el cursor al tap marcado siguiente (dir = 1) o previo (dir = -1) respecto de su posición.
+function M.go_mark(dir)
+  M.go_list(list_marks(), dir, {
+    empty = "No hay taps marcados: abrí la vista previa del snap.",
+    ahead = "No hay más taps marcados adelante.",
+    behind = "No hay más taps marcados atrás.",
+  })
 end
 
 -- Mueve al cursor de edición el tap más cercano, conservando nombre y color.

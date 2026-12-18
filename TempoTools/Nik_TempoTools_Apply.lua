@@ -5,6 +5,7 @@ local Read = dofile(script_dir .. "TempoTapRead_common_logic.lua")
 local Plan = dofile(script_dir .. "TempoTapPlan_common_logic.lua")
 local Items = dofile(script_dir .. "TempoTapItems_common_logic.lua")
 local Map = dofile(script_dir .. "TempoTapMap_common_logic.lua")
+local Review = dofile(script_dir .. "TempoTapReview_common_logic.lua")
 local Preview = dofile(script_dir .. "TempoTapPreview_common_logic.lua")
 local PreviewUi = dofile(script_dir .. "TempoTapPreviewUi_common_logic.lua")
 
@@ -87,7 +88,7 @@ local function bar_offset_of(measures)
   return anchor_bar and anchor_bar - 1 or 0
 end
 
-local function finish_continue(measures, snap, clear_taps)
+local function finish_continue(measures, snap, clear_taps, points)
   local head = measures[1]
   local bar_t = nearest_bar_start(head.start)
   if math.abs(head.start - bar_t) > cfg.continue_anchor_tolerance then
@@ -138,6 +139,7 @@ local function finish_continue(measures, snap, clear_taps)
   reaper.Undo_BeginBlock2(0)
   reaper.PreventUIRefresh(1)
   local tail = Map.apply(plan)
+  local armed = Review.arm(points, plan)
   Items.fit_click(coll, plan)
   local cleared = clear_taps and Base.delete_taps() or 0
   reaper.PreventUIRefresh(-1)
@@ -146,7 +148,7 @@ local function finish_continue(measures, snap, clear_taps)
   reaper.Undo_EndBlock2(0, "Tempo taps: continuar mapa de tempo", -1)
 
   local v = Map.verify(plan, tail)
-  reaper.ShowConsoleMsg(string.format("taps borrados: %d\n", cleared))
+  reaper.ShowConsoleMsg(string.format("taps borrados: %d | puntos de revisión: %d\n", cleared, armed))
   reaper.ShowConsoleMsg(string.format(
     "tempo markers: %d insertados (esperados %d) | desvío máximo de posición: %.4f s\n",
     v.inserted, v.expected, v.max_dev))
@@ -158,10 +160,11 @@ end
 
 -- measures: compases ya ajustados por el snap. snap: resumen de la vista previa.
 -- clear_taps: borrar los markers TAP y TAP1 dentro del mismo bloque de deshacer.
+-- points: puntos anotados de la vista previa, de donde sale la lista de revisión.
 -- Devuelve true si se aplicó; false si se canceló o no se pudo, para volver a la vista previa.
-local function finish(measures, snap, clear_taps)
+local function finish(measures, snap, clear_taps, points)
   if scoped then
-    return finish_continue(measures, snap, clear_taps)
+    return finish_continue(measures, snap, clear_taps, points)
   end
   local suggested = cfg.preroll_bars_default
   if not coll.fresh then
@@ -222,6 +225,7 @@ local function finish(measures, snap, clear_taps)
   local converted = Items.apply(coll, plan)
   local moved_taps = Base.shift_taps(plan.delta)
   local tail = Map.apply(plan)
+  local armed = Review.arm(points, plan)
   Items.fit_click(coll, plan)
   local cleared = clear_taps and Base.delete_taps() or 0
   reaper.PreventUIRefresh(-1)
@@ -231,8 +235,8 @@ local function finish(measures, snap, clear_taps)
 
   local v = Map.verify(plan, tail)
   reaper.ShowConsoleMsg(string.format(
-    "stems movidos: %d | taps movidos: %d | taps borrados: %d | count-in convertidos: %d | delta %+.3f s\n",
-    #ev.stems, moved_taps, cleared, converted, plan.delta))
+    "stems movidos: %d | taps movidos: %d | taps borrados: %d | count-in convertidos: %d | delta %+.3f s | puntos de revisión: %d\n",
+    #ev.stems, moved_taps, cleared, converted, plan.delta, armed))
   reaper.ShowConsoleMsg(string.format(
     "tempo markers: %d insertados (esperados %d) | desvío máximo de posición: %.4f s\n",
     v.inserted, v.expected, v.max_dev))
@@ -257,7 +261,7 @@ local function open_preview()
       return measures, bar_offset_of(measures)
     end,
     on_apply = function(measures)
-      if finish(measures, S.summary, S.clear_taps) then
+      if finish(measures, S.summary, S.clear_taps, S.res.points) then
         Preview.forget_locks(S)
       else
         open_preview()
