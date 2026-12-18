@@ -408,12 +408,29 @@ barra de progreso en lugar de la tabla.
   podría caer en un tap nuevo (el botón "Quitar bloqueos" lo limpia).
 - Comparar con más canciones los estados del snap (ajustado, interpolado, sin cambio)
   tras el paso a la grilla de la envolvente: las posiciones pueden diferir ~1 ms.
-- Filtro "solo marcados" en la vista previa y atajo para saltar entre los puntos
-  marcados. Marca de "ambiguo": dos ataques de fuerza comparable dentro de la
-  ventana, con el segundo candidato visible en la fila.
-- Lista de revisión para la segunda pasada, la de escuchar el mapa aplicado y arrastrar
-  con Ctrl+Alt los markers de tempo imprecisos: filas interpoladas, sin ataque y de
-  baja confianza.
+- **Marca de "ambiguo"** en la vista previa: el snap toma el ataque más cercano, no el
+  más fuerte, y con un hi-hat o un ghost note en la ventana puede elegir mal sin que
+  "dudoso" (que mide desvío contra la mediana) lo detecte. Un punto sería ambiguo si
+  `Onset.candidates` devuelve un segundo ataque de fuerza (`ratio`) comparable o mayor
+  al elegido (umbral en el config), con el segundo candidato visible en la fila (desvío
+  y ratio). Se corrige moviendo el tap con las acciones del repaso; un botón "usar este
+  ataque" queda como mejora posible.
+- **Filtro "solo marcados"** en la vista previa y atajo para saltar entre ellos: la
+  ventana publica en el proyecto las posiciones marcadas (rechazado, dudoso, baja
+  confianza, ambiguo) cada vez que recalcula, y una acción de REAPER, en la línea de
+  `TapGoNext`, lleva el cursor a la siguiente, porque con el foco en el arrange los
+  atajos son acciones de REAPER y no de la ventana. Salta al tap original, para usar
+  `TapToCursor` ahí. A decidir: si los puntos sin ataque (sin cambio o interpolados)
+  cuentan como marcados y qué pasa con los beats sin tap propio.
+- **Lista de revisión** para la segunda pasada (escuchar el mapa aplicado y arrastrar con
+  Ctrl+Alt los markers de tempo imprecisos): se arma al aplicar, con las posiciones
+  finales del plan, y se guarda en el proyecto (`ProjExtState`, no como markers, porque
+  el control remoto web lista los markers). Incluye los puntos sin respaldo de un ataque
+  (interpolados, sin ataque y de baja confianza), cada uno apuntando al marker de tempo
+  que habría que arrastrar. Se navega con acciones `ReviewNext` y `ReviewPrev` y,
+  opcionalmente, un panel ReaImGui con el motivo, clic para ir ahí y casilla "revisado".
+  A decidir: si aplica también al modo continuar.
+- Orden sugerido para los tres: ambiguo, filtro con atajo y lista de revisión.
 - Anticipaciones sistemáticas (acordes que entran antes del downbeat): offset
   constante por tramo, o snap desactivado en ese tramo.
 - Variante de una sola tecla con anclas (taps de beat y downbeat solo como ancla):
